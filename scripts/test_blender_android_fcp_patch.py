@@ -75,6 +75,10 @@ def main() -> int:
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
         assert "std::isfinite(value)" in bridge_text
+        assert "g_forge_outstanding >= kForgeMaxOutstanding" in bridge_text
+        assert "++g_forge_outstanding" in bridge_text
+        assert "--g_forge_outstanding" in bridge_text
+        assert "g_forge_results.pop_front()" not in bridge_text
         assert "forge_json_float(object->loc[0])" in bridge_text
         assert 'return "null";' in bridge_text
         cmake = (source / "source/creator/CMakeLists.txt").read_text(encoding="utf-8")
