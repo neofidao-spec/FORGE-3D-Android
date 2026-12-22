@@ -64,7 +64,7 @@ static void forge_json_append_unicode(std::ostringstream &out, std::uint32_t cp)
 {
   auto hex4 = [&out](std::uint16_t value) {
     static constexpr char digits[] = "0123456789abcdef";
-    out << "\\\\u" << digits[(value >> 12) & 0xf] << digits[(value >> 8) & 0xf]
+    out << "\\u" << digits[(value >> 12) & 0xf] << digits[(value >> 8) & 0xf]
         << digits[(value >> 4) & 0xf] << digits[value & 0xf];
   };
   if (cp <= 0xffff) {
@@ -84,13 +84,13 @@ static std::string forge_json_escape(const char *text)
   std::size_t i = 0;
   while (bytes[i] != 0) {
     const unsigned char c = bytes[i];
-    if (c == '"' || c == '\\\\') {
+    if (c == '"' || c == '\\') {
       out << '\\\\' << static_cast<char>(c);
       ++i;
     }
     else if (c < 0x20) {
       static constexpr char digits[] = "0123456789abcdef";
-      out << "\\\\u00" << digits[c >> 4] << digits[c & 0xf];
+      out << "\\u00" << digits[c >> 4] << digits[c & 0xf];
       ++i;
     }
     else if (c < 0x80) {
