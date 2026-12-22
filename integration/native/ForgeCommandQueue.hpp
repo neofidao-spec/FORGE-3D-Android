@@ -73,9 +73,11 @@ enum class DrainStatus {
  * enqueue validated commands from other threads. Only the owner thread may
  * drain and execute them. The queue does not call Blender APIs itself.
  *
- * Request IDs are unique for this queue's lifetime and accepted sequence
- * numbers must be strictly increasing in enqueue order. The JNI/session layer
- * must serialize producers so concurrent requests arrive in sequence order.
+ * Request IDs are deduplicated within a bounded recent-ID window and accepted
+ * sequence numbers must be strictly increasing in enqueue order. The JNI/session
+ * layer must serialize producers so concurrent requests arrive in sequence order.
+ * The monotonic sequence watermark rejects replayed old requests even after an
+ * ID ages out of the bounded deduplication window.
  *
  * The caller must translate each Command into the corresponding Blender
  * operator/data API inside the drain callback and return a terminal result
@@ -83,9 +85,10 @@ enum class DrainStatus {
  */
 class CommandQueue final {
  public:
-  explicit CommandQueue(std::size_t capacity = 128)
+  explicit CommandQueue(std::size_t capacity = 128, std::size_t recent_id_limit = 4096)
       : owner_thread_(std::this_thread::get_id()),
-        capacity_(capacity == 0 ? 1 : capacity) {}
+        capacity_(capacity == 0 ? 1 : capacity),
+        recent_id_limit_(recent_id_limit == 0 ? 1 : recent_id_limit) {}
 
   CommandQueue(const CommandQueue &) = delete;
   CommandQueue &operator=(const CommandQueue &) = delete;
@@ -112,6 +115,11 @@ class CommandQueue final {
 
     // Record identity/sequence only after all rejectable capacity checks pass.
     seen_request_ids_.insert(request.request_id);
+    recent_request_ids_.push_back(request.request_id);
+    if (recent_request_ids_.size() > recent_id_limit_) {
+      seen_request_ids_.erase(recent_request_ids_.front());
+      recent_request_ids_.pop_front();
+    }
     last_sequence_ = request.sequence;
     queue_.push_back(std::move(request));
     return EnqueueStatus::Accepted;
@@ -170,13 +178,16 @@ class CommandQueue final {
   }
 
   std::size_t capacity() const { return capacity_; }
+  std::size_t recent_id_limit() const { return recent_id_limit_; }
 
  private:
   const std::thread::id owner_thread_;
   const std::size_t capacity_;
+  const std::size_t recent_id_limit_;
   mutable std::mutex mutex_;
   std::deque<Request> queue_;
   std::unordered_set<std::string> seen_request_ids_;
+  std::deque<std::string> recent_request_ids_;
   std::uint64_t last_sequence_ = 0;
   bool shutting_down_ = false;
 };
