@@ -131,3 +131,17 @@ FCP v0 is an internal spike contract. Any incompatible field or semantic
 change increments `protocolVersion`. Commands are additive only when old
 consumers can safely reject unknown command types. Do not persist FCP messages
 inside `.blend` files.
+
+
+## Current contract-test coverage
+
+The standalone C++ queue enforces unique request IDs for its lifetime and
+strictly increasing sequence numbers in enqueue order. The JNI/session layer
+must serialize concurrent producers to preserve that order. A full queue does
+not consume a sequence number, so the caller may retry the same sequence after
+capacity becomes available; it must use a fresh request ID for a new request.
+
+GitHub Actions runs the C++17 queue tests with AddressSanitizer and
+UndefinedBehaviorSanitizer, and runs a dependency-free Python check for JSON
+schema integrity. These checks validate the protocol foundation only; they do
+not compile Kotlin, build Blender, produce an APK, or prove device compatibility.
