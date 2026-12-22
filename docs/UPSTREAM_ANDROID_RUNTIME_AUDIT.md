@@ -15,9 +15,11 @@ The current engineering candidate is the Android port in
 - Graphics: Vulkan
 
 This is a third-party Android port, not an official Blender release and not a
-FORGE-owned or device-certified runtime. It is a candidate to build and test,
-not a compatibility guarantee. The full upstream revision must remain pinned;
-do not silently track a moving branch.
+FORGE-owned or device-certified runtime. Its Android README reports a test on a
+Viewedge Tab 11 with MediaTek Helio G99 / MT6789 and Mali-G57 MC2, which is a
+useful SoC/GPU-family match for the target phone. It is not a Redmi Note 13 Pro
+4G test and is not a compatibility guarantee. The full upstream revision must
+remain pinned; do not silently track a moving branch.
 
 ## Findings confirmed from source
 
@@ -74,8 +76,11 @@ The candidate's `build_files/android/BUILDING.md` identifies these constraints:
 - Host code-generation tools must use the same feature profile as the Android
   target; mixing lite/full caches can produce generated RNA/DNA mismatches.
 - The source mirror on GitHub does not contain the required LFS and dependency
-  submodule content. The build guide fetches those from projects.blender.org
-  and initializes `lib/android_arm64`.
+  submodule content. The repository's `.lfsconfig` points to
+  `projects.blender.org/blender/blender.git/info/lfs`, and `.gitmodules`
+  defines `lib/android_arm64` from
+  `projects.blender.org/blender/lib-android_arm64.git`. The build guide
+  initializes those inputs explicitly.
 - The lite profile retains modeling, sculpting, animation, EEVEE, Workbench,
   Python, and add-ons while omitting heavy optional systems. It does not make
   the runtime payload tiny.
