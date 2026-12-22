@@ -5,6 +5,7 @@ on:
     paths:
       - "integration/native/**"
       - "integration/protocol/**"
+      - "integration/android/**"
       - "upstream/**"
       - "scripts/**"
       - ".github/workflows/native-bridge-tests.yml"
@@ -15,6 +16,7 @@ on:
     paths:
       - "integration/native/**"
       - "integration/protocol/**"
+      - "integration/android/**"
       - "upstream/**"
       - "scripts/**"
       - ".github/workflows/native-bridge-tests.yml"
@@ -34,7 +36,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configure
         run: >-
@@ -59,10 +61,30 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Validate JSON and protocol invariants
         run: python3 scripts/validate_protocol_schema.py
 
       - name: Check runtime preparation script syntax
         run: bash -n scripts/prepare_blender_android_runtime.sh
+
+      - name: Download pinned Kotlin compiler
+        env:
+          KOTLIN_VERSION: "2.2.20"
+          KOTLIN_COMPILER_SHA256: "81f0264c9073b5cbbdb3ff8418cf2c5dac076879fc156fa1a6462f5a5acc4420"
+        run: |
+          java -version
+          curl --fail --location --retry 3 \
+            "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" \
+            --output "${RUNNER_TEMP}/kotlin-compiler.zip"
+          echo "${KOTLIN_COMPILER_SHA256}  ${RUNNER_TEMP}/kotlin-compiler.zip" | sha256sum --check
+          unzip -q "${RUNNER_TEMP}/kotlin-compiler.zip" -d "${RUNNER_TEMP}/kotlin"
+
+      - name: Compile FCP Kotlin models
+        run: |
+          "${RUNNER_TEMP}/kotlin/kotlinc/bin/kotlinc" \
+            integration/android/ForgeCommand.kt \
+            -jvm-target 17 \
+            -Werror \
+            -d "${RUNNER_TEMP}/forge-kotlin-classes"
