@@ -23,6 +23,8 @@ on:
       - "scripts/audit_android_apk.py"
       - "scripts/fix_android_python_extension_suffixes.py"
       - "scripts/patch_blender_android_packaging.py"
+      - "scripts/patch_blender_android_fcp.py"
+      - "scripts/test_blender_android_fcp_patch.py"
       - "scripts/test_android_packaging_patches.py"
       - "upstream/blender-android.lock.json"
       - ".github/workflows/blender-android-lite-build.yml"
@@ -39,49 +41,103 @@ jobs:
     name: Build pinned Blender Android lite candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    env:
+      NDK_VERSION: "30.0.14904198-beta1"
+      NDK_SHA1: "26b746e5a1e7ac3371f2a862a2f52a7c0740aa8a"
+      ANDROID_COMPILE_API: "35"
+      ANDROID_BUILD_TOOLS: "35.0.1"
+      CCACHE_MAXSIZE: "2G"
+      CCACHE_COMPRESS: "1"
+      CCACHE_COMPILERCHECK: "content"
+      CCACHE_NOHASHDIR: "1"
+      CCACHE_BASEDIR: "${{ github.workspace }}"
+      CCACHE_SLOPPINESS: "pch_defines,include_file_mtime,include_file_ctime"
     steps:
       - name: Check out FORGE build definitions
         uses: actions/checkout@v5
+
+      - name: Configure cache directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_SDK_ROOT:-}"
+          test -n "${RUNNER_TEMP:-}"
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CACHED_NDK_DIR=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+            echo "CACHED_PLATFORM_DIR=$ANDROID_SDK_ROOT/platforms/android-$ANDROID_COMPILE_API"
+            echo "CACHED_BUILD_TOOLS_DIR=$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore cached Android NDK and SDK packages
+        id: android-toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.CACHED_NDK_DIR }}
+            ${{ env.CACHED_PLATFORM_DIR }}
+            ${{ env.CACHED_BUILD_TOOLS_DIR }}
+          key: android-sdk-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ env.NDK_SHA1 }}-api${{ env.ANDROID_COMPILE_API }}-bt${{ env.ANDROID_BUILD_TOOLS }}
 
       - name: Install missing host prerequisites
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y git-lfs patchelf pkg-config
+          sudo apt-get install -y git-lfs patchelf pkg-config ccache
           git lfs install --system
           git lfs version
           patchelf --version
           pkg-config --version
+          ccache --version | head -n 1
           # Blender env.sh requires this exact beta NDK directory.
           if [[ ! -e "$HOME/android-sdk" ]]; then
             ln -s "$ANDROID_SDK_ROOT" "$HOME/android-sdk"
           fi
-          mkdir -p "$HOME/android-sdk/ndk" "$RUNNER_TEMP/ndk-download"
-          curl --fail --location --retry 3 \
-            https://dl.google.com/android/repository/android-ndk-r30-beta1-linux.zip \
-            -o "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip"
-          echo "26b746e5a1e7ac3371f2a862a2f52a7c0740aa8a  $RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" | sha1sum --check -
-          unzip -q "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" -d "$RUNNER_TEMP/ndk-download"
-          mapfile -t NDK_DIRS < <(find "$RUNNER_TEMP/ndk-download" -mindepth 1 -maxdepth 1 -type d -name 'android-ndk-*' -print)
-          if [[ "${#NDK_DIRS[@]}" -ne 1 ]]; then
-            echo "Expected one extracted NDK directory; found ${#NDK_DIRS[@]}:" >&2
-            printf '%s\n' "${NDK_DIRS[@]}" >&2
-            exit 1
+          mkdir -p "$HOME/android-sdk/ndk"
+          if [[ ! -x "$HOME/android-sdk/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            mkdir -p "$RUNNER_TEMP/ndk-download"
+            curl --fail --location --retry 3 \
+              https://dl.google.com/android/repository/android-ndk-r30-beta1-linux.zip \
+              -o "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip"
+            echo "${NDK_SHA1}  $RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" | sha1sum --check -
+            unzip -q "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" -d "$RUNNER_TEMP/ndk-download"
+            mapfile -t NDK_DIRS < <(find "$RUNNER_TEMP/ndk-download" -mindepth 1 -maxdepth 1 -type d -name 'android-ndk-*' -print)
+            if [[ "${#NDK_DIRS[@]}" -ne 1 ]]; then
+              echo "Expected one extracted NDK directory; found ${#NDK_DIRS[@]}:" >&2
+              printf '%s\n' "${NDK_DIRS[@]}" >&2
+              exit 1
+            fi
+            NDK_SOURCE="${NDK_DIRS[0]}"
+            test -x "$NDK_SOURCE/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+            rm -rf "$HOME/android-sdk/ndk/${NDK_VERSION}"
+            mv "$NDK_SOURCE" "$HOME/android-sdk/ndk/${NDK_VERSION}"
+            rm -rf "$RUNNER_TEMP/ndk-download"
           fi
-          NDK_SOURCE="${NDK_DIRS[0]}"
-          test -x "$NDK_SOURCE/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
-          mv "$NDK_SOURCE" "$HOME/android-sdk/ndk/30.0.14904198-beta1"
-          test -x "$HOME/android-sdk/ndk/30.0.14904198-beta1/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
-          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          test -x "$SDKMANAGER"
-          set +o pipefail
-          yes | "$SDKMANAGER" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
-          set -o pipefail
-          "$SDKMANAGER" --sdk_root="$HOME/android-sdk" \
-            "platforms;android-35" \
-            "build-tools;35.0.1"
-          test -x "$HOME/android-sdk/ndk/30.0.14904198-beta1/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -x "$HOME/android-sdk/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          if [[ ! -f "$HOME/android-sdk/platforms/android-${ANDROID_COMPILE_API}/android.jar" || ! -x "$HOME/android-sdk/build-tools/${ANDROID_BUILD_TOOLS}/apksigner" ]]; then
+            SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            test -x "$SDKMANAGER"
+            set +o pipefail
+            yes | "$SDKMANAGER" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
+            set -o pipefail
+            "$SDKMANAGER" --sdk_root="$HOME/android-sdk" \
+              "platforms;android-${ANDROID_COMPILE_API}" \
+              "build-tools;${ANDROID_BUILD_TOOLS}"
+          fi
+          test -f "$HOME/android-sdk/platforms/android-${ANDROID_COMPILE_API}/android.jar"
+          test -x "$HOME/android-sdk/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+
+      - name: Restore compiler cache (ccache)
+        id: ccache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh', 'scripts/patch_blender_android_fcp.py', 'integration/native/ForgeCommandQueue.hpp', '.github/workflows/blender-android-lite-build.yml') }}
+          restore-keys: |
+            blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh') }}-
+            blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json') }}-
+            blender-android-ccache-
 
       - name: Record runner capacity before build
         run: |
@@ -92,6 +148,8 @@ jobs:
           java -version
           cmake --version
           ninja --version
+          ccache --zero-stats
+          ccache --show-stats
 
       - name: Prepare pinned Blender sources and build lite APK
         shell: bash
@@ -99,6 +157,17 @@ jobs:
           set -euo pipefail
           chmod +x scripts/prepare_blender_android_runtime.sh
           scripts/prepare_blender_android_runtime.sh --build
+
+      - name: Report compiler cache statistics
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Save compiler cache (ccache)
+        if: always() && steps.ccache-restore.outcome == 'success' && steps.ccache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh', 'scripts/patch_blender_android_fcp.py', 'integration/native/ForgeCommandQueue.hpp', '.github/workflows/blender-android-lite-build.yml') }}
 
       - name: Verify APK and write build manifest
         shell: bash

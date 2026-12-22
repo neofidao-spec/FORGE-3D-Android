@@ -151,7 +151,12 @@ class CommandQueue final {
   explicit CommandQueue(std::size_t capacity = 128, std::size_t recent_id_limit = 4096)
       : owner_thread_(std::this_thread::get_id()),
         capacity_(capacity == 0 ? 1 : capacity),
-        recent_id_limit_(recent_id_limit == 0 ? 1 : recent_id_limit) {}
+        recent_id_limit_(recent_id_limit == 0 ? 1 : recent_id_limit)
+  {
+    const std::size_t initial_buckets =
+        recent_id_limit_ < 4096 ? recent_id_limit_ : 4096;
+    seen_request_ids_.reserve(initial_buckets);
+  }
 
   CommandQueue(const CommandQueue &) = delete;
   CommandQueue &operator=(const CommandQueue &) = delete;
@@ -178,8 +183,16 @@ class CommandQueue final {
     }
 
     // Record identity/sequence only after all rejectable capacity checks pass.
-    seen_request_ids_.insert(request.request_id);
+    // std::deque keeps element addresses stable across push_back/pop_front, so
+    // seen_request_ids_ can safely index recent_request_ids_ without duplicating strings.
     recent_request_ids_.push_back(request.request_id);
+    try {
+      seen_request_ids_.insert(recent_request_ids_.back());
+    }
+    catch (...) {
+      recent_request_ids_.pop_back();
+      throw;
+    }
     if (recent_request_ids_.size() > recent_id_limit_) {
       seen_request_ids_.erase(recent_request_ids_.front());
       recent_request_ids_.pop_front();
@@ -250,8 +263,8 @@ class CommandQueue final {
   const std::size_t recent_id_limit_;
   mutable std::mutex mutex_;
   std::deque<Request> queue_;
-  std::unordered_set<std::string> seen_request_ids_;
   std::deque<std::string> recent_request_ids_;
+  std::unordered_set<std::string_view> seen_request_ids_;
   std::uint64_t last_sequence_ = 0;
   bool shutting_down_ = false;
 };

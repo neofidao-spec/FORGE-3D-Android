@@ -26,10 +26,8 @@ BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include <cstdio>
 #include <deque>
 #include <exception>
-#include <iomanip>
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <string>
 #include <variant>
 '''
@@ -62,12 +60,19 @@ static void forge_publish_result(std::string result)
 }
 
 /* Emit ASCII-only JSON so JNI NewStringUTF never receives raw 4-byte UTF-8. */
-static void forge_json_append_unicode(std::ostringstream &out, std::uint32_t cp)
+static void forge_json_append_unicode(std::string &out, std::uint32_t cp)
 {
   auto hex4 = [&out](std::uint16_t value) {
     static constexpr char digits[] = "0123456789abcdef";
-    out << "\\u" << digits[(value >> 12) & 0xf] << digits[(value >> 8) & 0xf]
-        << digits[(value >> 4) & 0xf] << digits[value & 0xf];
+    const char buf[6] = {
+        '\\',
+        'u',
+        digits[(value >> 12) & 0xf],
+        digits[(value >> 8) & 0xf],
+        digits[(value >> 4) & 0xf],
+        digits[value & 0xf],
+    };
+    out.append(buf, sizeof(buf));
   };
   if (cp <= 0xffff) {
     hex4(static_cast<std::uint16_t>(cp));
@@ -79,33 +84,54 @@ static void forge_json_append_unicode(std::ostringstream &out, std::uint32_t cp)
   }
 }
 
-static std::string forge_json_float(float value)
+static void forge_json_append_uint(std::string &out, std::uint64_t value)
+{
+  char buf[24];
+  const int written = std::snprintf(buf, sizeof(buf), "%llu", static_cast<unsigned long long>(value));
+  if (written > 0) {
+    out.append(buf, static_cast<std::size_t>(written));
+  }
+}
+
+static void forge_json_append_float(std::string &out, float value)
 {
   if (!std::isfinite(value)) {
-    return "null";
+    out.append("null", 4);
+    return;
   }
-  std::ostringstream out;
-  out << std::setprecision(7) << value;
-  return out.str();
+  char buf[32];
+  const int written = std::snprintf(buf, sizeof(buf), "%.7g", static_cast<double>(value));
+  if (written > 0) {
+    out.append(buf, static_cast<std::size_t>(written));
+  }
+  else {
+    out.append("null", 4);
+  }
 }
-static std::string forge_json_escape(const char *text)
+
+static void forge_json_append_escaped(std::string &out, const char *text)
 {
-  std::ostringstream out;
   const auto *bytes = reinterpret_cast<const unsigned char *>(text ? text : "");
   std::size_t i = 0;
+  std::size_t run_start = 0;
   while (bytes[i] != 0) {
     const unsigned char c = bytes[i];
+    if (c >= 0x20 && c < 0x80 && c != '"' && c != '\\') {
+      ++i;
+      continue;
+    }
+    if (i > run_start) {
+      out.append(reinterpret_cast<const char *>(bytes + run_start), i - run_start);
+    }
     if (c == '"' || c == '\\') {
-      out << '\\' << static_cast<char>(c);
+      const char escaped[2] = {'\\', static_cast<char>(c)};
+      out.append(escaped, sizeof(escaped));
       ++i;
     }
     else if (c < 0x20) {
       static constexpr char digits[] = "0123456789abcdef";
-      out << "\\u00" << digits[c >> 4] << digits[c & 0xf];
-      ++i;
-    }
-    else if (c < 0x80) {
-      out << static_cast<char>(c);
+      const char escaped[6] = {'\\', 'u', '0', '0', digits[c >> 4], digits[c & 0xf]};
+      out.append(escaped, sizeof(escaped));
       ++i;
     }
     else {
@@ -131,8 +157,11 @@ static std::string forge_json_escape(const char *text)
       forge_json_append_unicode(out, valid ? cp : 0xfffd);
       i += valid ? count : 1;
     }
+    run_start = i;
   }
-  return out.str();
+  if (i > run_start) {
+    out.append(reinterpret_cast<const char *>(bytes + run_start), i - run_start);
+  }
 }
 
 static std::string forge_snapshot_json(const std::string &request_id, blender::bContext *context)
@@ -160,22 +189,30 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
   }
 
   const std::uint64_t revision = ++g_forge_snapshot_revision;
-  std::ostringstream out;
-  out << std::setprecision(7);
-  out << "{\"protocolVersion\":0,\"status\":\"SUCCEEDED\",\"requestId\":\""
-      << request_id << "\",\"snapshotRevision\":" << revision
-      << ",\"scene\":\"" << forge_json_escape(scene->id.name + 2) << "\""
-      << ",\"totalObjectCount\":" << total
-      << ",\"objectCount\":" << count
-      << ",\"truncated\":" << (total > count ? "true" : "false")
-      << ",\"activeObjectId\":";
+  std::string out;
+  out.reserve(256 + count * 224);
+  out += "{\"protocolVersion\":0,\"status\":\"SUCCEEDED\",\"requestId\":\"";
+  out += request_id;
+  out += "\",\"snapshotRevision\":";
+  forge_json_append_uint(out, revision);
+  out += ",\"scene\":\"";
+  forge_json_append_escaped(out, scene->id.name + 2);
+  out += "\",\"totalObjectCount\":";
+  forge_json_append_uint(out, static_cast<std::uint64_t>(total));
+  out += ",\"objectCount\":";
+  forge_json_append_uint(out, static_cast<std::uint64_t>(count));
+  out += ",\"truncated\":";
+  out += (total > count ? "true" : "false");
+  out += ",\"activeObjectId\":";
   if (active_object != nullptr) {
-    out << "\"ob:" << active_object->id.session_uid << "\"";
+    out += "\"ob:";
+    forge_json_append_uint(out, static_cast<std::uint64_t>(active_object->id.session_uid));
+    out.push_back('"');
   }
   else {
-    out << "null";
+    out += "null";
   }
-  out << ",\"objects\":[";
+  out += ",\"objects\":[";
   bool first = true;
   for (std::size_t i = 0; i < count; ++i) {
     blender::Base *base = bases[i];
@@ -185,23 +222,45 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
     }
     blender::BKE_lib_libblock_session_uid_ensure(&object->id);
     if (!first) {
-      out << ',';
+      out.push_back(',');
     }
     first = false;
-    out << "{\"id\":\"ob:" << object->id.session_uid
-        << "\",\"name\":\"" << forge_json_escape(object->id.name + 2)
-        << "\",\"type\":" << static_cast<int>(object->type)
-        << ",\"selected\":" << ((base->flag & blender::BASE_SELECTED) ? "true" : "false")
-        << ",\"active\":" << (object == active_object ? "true" : "false")
-        << ",\"location\":[" << forge_json_float(object->loc[0]) << ','
-        << forge_json_float(object->loc[1]) << ',' << forge_json_float(object->loc[2])
-        << "],\"rotationEuler\":[" << forge_json_float(object->rot[0]) << ','
-        << forge_json_float(object->rot[1]) << ',' << forge_json_float(object->rot[2])
-        << "],\"scale\":[" << forge_json_float(object->scale[0]) << ','
-        << forge_json_float(object->scale[1]) << ',' << forge_json_float(object->scale[2]) << "]}";
+    out += "{\"id\":\"ob:";
+    forge_json_append_uint(out, static_cast<std::uint64_t>(object->id.session_uid));
+    out += "\",\"name\":\"";
+    forge_json_append_escaped(out, object->id.name + 2);
+    out += "\",\"type\":";
+    char type_buf[16];
+    const int type_len = std::snprintf(type_buf, sizeof(type_buf), "%d", static_cast<int>(object->type));
+    if (type_len > 0) {
+      out.append(type_buf, static_cast<std::size_t>(type_len));
+    }
+    out += ",\"selected\":";
+    out += ((base->flag & blender::BASE_SELECTED) ? "true" : "false");
+    out += ",\"active\":";
+    out += (object == active_object ? "true" : "false");
+    out += ",\"location\":[";
+    forge_json_append_float(out, object->loc[0]);
+    out.push_back(',');
+    forge_json_append_float(out, object->loc[1]);
+    out.push_back(',');
+    forge_json_append_float(out, object->loc[2]);
+    out += "],\"rotationEuler\":[";
+    forge_json_append_float(out, object->rot[0]);
+    out.push_back(',');
+    forge_json_append_float(out, object->rot[1]);
+    out.push_back(',');
+    forge_json_append_float(out, object->rot[2]);
+    out += "],\"scale\":[";
+    forge_json_append_float(out, object->scale[0]);
+    out.push_back(',');
+    forge_json_append_float(out, object->scale[1]);
+    out.push_back(',');
+    forge_json_append_float(out, object->scale[2]);
+    out += "]}";
   }
-  out << "]}";
-  return out.str();
+  out += "]}";
+  return out;
 }
 
 static void forge_drain_commands(blender::bContext *context)
