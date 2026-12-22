@@ -111,8 +111,21 @@ jobs:
             echo "sha256=$(sha256sum "$APK" | awk '{print $1}')"
             echo "size_bytes=$(stat -c '%s' "$APK")"
           } | tee build/forge-artifacts/build-manifest.txt
-          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging "$APK" | head -n 20
-          unzip -l "$APK" | grep -E 'lib/arm64-v8a/.*\.so$' | head -n 30
+          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging "$APK" > "$RUNNER_TEMP/apk-badging.txt"
+          sed -n '1,20p' "$RUNNER_TEMP/apk-badging.txt"
+          unzip -Z1 "$APK" | grep -E '^lib/arm64-v8a/.*\.so
+
+      - name: Upload Blender runtime candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-android-lite-candidate
+          path: build/forge-artifacts/
+          if-no-files-found: error
+          retention-days: 7
+ > "$RUNNER_TEMP/apk-arm64-libraries.txt"
+          test -s "$RUNNER_TEMP/apk-arm64-libraries.txt"
+          sed -n '1,30p' "$RUNNER_TEMP/apk-arm64-libraries.txt"
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify "$APK"
 
       - name: Upload Blender runtime candidate
