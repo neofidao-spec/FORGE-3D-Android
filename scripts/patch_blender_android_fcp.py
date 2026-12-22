@@ -49,6 +49,18 @@ static void forge_ensure_queue()
 {
   std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
   if (!g_forge_queue) {
+    /*
+     * A newly created Blender runtime is a new FCP session. Discard terminal
+     * results left by a destroyed Activity and release their reservations.
+     * Lock order is always queue -> results; poll uses the same order.
+     */
+    {
+      std::lock_guard<std::mutex> results_lock(g_forge_results_mutex);
+      g_forge_results.clear();
+      g_forge_outstanding = 0;
+      g_forge_sequence = 0;
+      g_forge_snapshot_revision = 0;
+    }
     /* Constructed here, on the thread that owns bContext and Blender data. */
     g_forge_queue = std::make_shared<forge::bridge::CommandQueue>(128, 4096);
   }
@@ -289,15 +301,17 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
 {
   std::string result;
   {
-    std::lock_guard<std::mutex> lock(g_forge_results_mutex);
+    /*
+     * Keep dequeue and reservation release atomic with respect to session
+     * reset. Never acquire queue_mutex while already holding results_mutex.
+     */
+    std::lock_guard<std::mutex> queue_lock(g_forge_queue_mutex);
+    std::lock_guard<std::mutex> results_lock(g_forge_results_mutex);
     if (g_forge_results.empty()) {
       return nullptr;
     }
     result = std::move(g_forge_results.front());
     g_forge_results.pop_front();
-  }
-  {
-    std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
     if (g_forge_outstanding > 0) {
       --g_forge_outstanding;
     }
