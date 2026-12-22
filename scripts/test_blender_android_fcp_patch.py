@@ -78,7 +78,8 @@ def main() -> int:
         assert "g_forge_outstanding >= kForgeMaxOutstanding" in bridge_text
         assert "++g_forge_outstanding" in bridge_text
         assert "--g_forge_outstanding" in bridge_text
-        assert "g_forge_results.pop_front()" not in bridge_text
+        assert "kMaxResults = 16" not in bridge_text
+        assert "g_forge_results.size() == kMaxResults" not in bridge_text
         assert "forge_json_float(object->loc[0])" in bridge_text
         assert 'return "null";' in bridge_text
         cmake = (source / "source/creator/CMakeLists.txt").read_text(encoding="utf-8")
