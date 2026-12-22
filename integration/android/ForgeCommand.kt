@@ -14,7 +14,7 @@ data class ForgeRequest<T : ForgeCommand>(
 )
 
 sealed interface ForgeCommand {
-    data object RequestSceneSnapshot : ForgeCommand
+    object RequestSceneSnapshot : ForgeCommand
     data class SelectObject(val objectId: String) : ForgeCommand
     data class SetObjectTransform(
         val objectId: String,
@@ -22,8 +22,8 @@ sealed interface ForgeCommand {
         val rotationEuler: Vector3,
         val scale: Vector3,
     ) : ForgeCommand
-    data object Undo : ForgeCommand
-    data object Redo : ForgeCommand
+    object Undo : ForgeCommand
+    object Redo : ForgeCommand
     data class SaveProject(val documentToken: String) : ForgeCommand
     data class OpenProject(val documentToken: String) : ForgeCommand
 }
@@ -90,5 +90,20 @@ object ForgeCommandValidator {
         is ForgeCommand.OpenProject ->
             if (command.documentToken.isBlank() || command.documentToken.length > 2048)
                 "INVALID_ARGUMENT" else null
+    }
+}
+
+
+/** Validates the complete envelope before a request is serialized or sent to JNI. */
+object ForgeRequestValidator {
+    private val canonicalUuid = Regex(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+    )
+
+    fun validate(request: ForgeRequest<out ForgeCommand>): String? = when {
+        request.protocolVersion != 0 -> "UNSUPPORTED_VERSION"
+        !canonicalUuid.matches(request.requestId) -> "INVALID_ARGUMENT"
+        request.sequence <= 0L -> "INVALID_ARGUMENT"
+        else -> ForgeCommandValidator.validate(request.command)
     }
 }
