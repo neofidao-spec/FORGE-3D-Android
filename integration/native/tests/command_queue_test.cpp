@@ -47,5 +47,21 @@ int main()
   assert(handled == 3);
   assert(queue.size() == 0);
   assert(queue.cancel_pending() == 0);
+
+  // Deduplication storage is bounded while the monotonic sequence watermark
+  // still prevents stale sequence replay.
+  CommandQueue bounded_ids(2, 2);
+  assert(bounded_ids.recent_id_limit() == 2);
+  assert(bounded_ids.enqueue(Request{"old", 1, Undo{}}) == EnqueueStatus::Accepted);
+  assert(bounded_ids.drain(1, [](Request) {}) == DrainStatus::Drained);
+  assert(bounded_ids.enqueue(Request{"middle", 2, Undo{}}) == EnqueueStatus::Accepted);
+  assert(bounded_ids.drain(1, [](Request) {}) == DrainStatus::Drained);
+  assert(bounded_ids.enqueue(Request{"new", 3, Undo{}}) == EnqueueStatus::Accepted);
+  assert(bounded_ids.drain(1, [](Request) {}) == DrainStatus::Drained);
+  assert(bounded_ids.enqueue(Request{"new", 4, Undo{}}) ==
+         EnqueueStatus::DuplicateRequestId);
+  assert(bounded_ids.enqueue(Request{"old", 4, Undo{}}) == EnqueueStatus::Accepted);
+  assert(bounded_ids.enqueue(Request{"replay", 3, Undo{}}) ==
+         EnqueueStatus::NonIncreasingSequence);
   return 0;
 }
