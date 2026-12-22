@@ -43,21 +43,26 @@ jobs:
           git lfs version
           patchelf --version
           pkg-config --version
-          # Blender's pinned env.sh expects $HOME/android-sdk on Linux.
-          # Reuse the runner SDK installation, then install the exact pinned NDK.
+          # Blender env.sh requires this exact beta NDK directory. Google's
+          # SDK repository exposes it as rc1 without the beta suffix, so fetch
+          # the official archive and verify its published SHA-1 before use.
           if [[ ! -e "$HOME/android-sdk" ]]; then
             ln -s "$ANDROID_SDK_ROOT" "$HOME/android-sdk"
           fi
+          mkdir -p "$HOME/android-sdk/ndk" "$RUNNER_TEMP/ndk-download"
+          curl --fail --location --retry 3 \
+            https://dl.google.com/android/repository/android-ndk-r30-beta1-linux.zip \
+            -o "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip"
+          echo "26b746e5a1e7ac3371f2a862a2f52a7c0740aa8a  $RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" | sha1sum --check -
+          unzip -q "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" -d "$RUNNER_TEMP/ndk-download"
+          test -d "$RUNNER_TEMP/ndk-download/android-ndk-r30"
+          mv "$RUNNER_TEMP/ndk-download/android-ndk-r30" "$HOME/android-sdk/ndk/30.0.14904198-beta1"
           SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -x "$SDKMANAGER"
-          # sdkmanager exits after accepting licenses, which can close the pipe
-          # before yes exits. Keep pipefail disabled only for this pipeline so
-          # the sdkmanager (right-hand command) exit status remains authoritative.
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
           set -o pipefail
           "$SDKMANAGER" --sdk_root="$HOME/android-sdk" \
-            "ndk;30.0.14904198-beta1" \
             "platforms;android-35" \
             "build-tools;35.0.1"
           test -x "$HOME/android-sdk/ndk/30.0.14904198-beta1/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
