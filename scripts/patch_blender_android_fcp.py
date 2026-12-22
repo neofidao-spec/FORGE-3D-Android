@@ -40,6 +40,9 @@ static std::shared_ptr<forge::bridge::CommandQueue> g_forge_queue;
 static std::uint64_t g_forge_sequence = 0;
 static std::mutex g_forge_results_mutex;
 static std::deque<std::string> g_forge_results;
+/* Guarded by g_forge_queue_mutex: accepted requests without a polled result. */
+static std::size_t g_forge_outstanding = 0;
+static constexpr std::size_t kForgeMaxOutstanding = 128;
 static std::uint64_t g_forge_snapshot_revision = 0;
 
 static void forge_ensure_queue()
@@ -54,10 +57,7 @@ static void forge_ensure_queue()
 static void forge_publish_result(std::string result)
 {
   std::lock_guard<std::mutex> lock(g_forge_results_mutex);
-  constexpr std::size_t kMaxResults = 16;
-  if (g_forge_results.size() == kMaxResults) {
-    g_forge_results.pop_front();
-  }
+  /* Every accepted request reserves one slot until Java polls its result. */
   g_forge_results.push_back(std::move(result));
 }
 
@@ -258,6 +258,9 @@ Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*e
   if (!g_forge_queue) {
     return 0; /* Blender startup has not published its context yet. */
   }
+  if (g_forge_outstanding >= kForgeMaxOutstanding) {
+    return -8; /* Backpressure: never accept work without result capacity. */
+  }
   /* UUID v4 has 48 bits available here; refuse rather than truncate/collide. */
   if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) {
     return -7;
@@ -274,6 +277,7 @@ Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*e
   request.command = forge::bridge::RequestSceneSnapshot{};
   const forge::bridge::EnqueueStatus status = g_forge_queue->enqueue(std::move(request));
   if (status == forge::bridge::EnqueueStatus::Accepted) {
+    ++g_forge_outstanding;
     return 1;
   }
   return -static_cast<jint>(status) - 1;
@@ -291,6 +295,12 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
     }
     result = std::move(g_forge_results.front());
     g_forge_results.pop_front();
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+    if (g_forge_outstanding > 0) {
+      --g_forge_outstanding;
+    }
   }
   return env->NewStringUTF(result.c_str());
 }
