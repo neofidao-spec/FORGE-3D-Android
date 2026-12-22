@@ -68,7 +68,7 @@ jobs:
 
       - name: Check runtime preparation script syntax
         run: bash -n scripts/prepare_blender_android_runtime.sh
-
+\n      - name: Check APK audit script syntax and CLI\n        run: |\n          python3 -m py_compile scripts/audit_android_apk.py\n          python3 scripts/audit_android_apk.py --help >/dev/null\n
       - name: Download pinned Kotlin compiler
         env:
           KOTLIN_VERSION: "2.2.20"
