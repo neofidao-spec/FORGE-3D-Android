@@ -43,6 +43,19 @@ int main()
                                                   Vector3{},
                                                   Vector3{1.0, 1.0, 1.0}}}) ==
          EnqueueStatus::InvalidRequest);
+  assert(queue.enqueue(Request{id(92),
+                               3,
+                               SetObjectTransform{"cube",
+                                                  Vector3{0.0, 0.0, 0.0},
+                                                  Vector3{},
+                                                  Vector3{static_cast<double>(
+                                                              std::numeric_limits<float>::max()) *
+                                                          2.0,
+                                                          1.0,
+                                                          1.0}}}) ==
+         EnqueueStatus::InvalidRequest);
+  assert(queue.enqueue(Request{id(93), 3, SaveProject{""}}) ==
+         EnqueueStatus::InvalidRequest);
 
   DrainStatus worker_status = DrainStatus::Drained;
   std::thread worker([&] {
