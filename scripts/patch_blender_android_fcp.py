@@ -369,8 +369,8 @@ def main() -> int:
                  '      if (app->destroyRequested) {\n        forge_shutdown_queue();\n        return;\n      }\n',
                  "early shutdown", replace=True)
     cpp_text = cpp.read_text(encoding="utf-8")
-    unpatched_tail = '  }\\n}\\n'
-    patched_tail = '  }\\n  forge_shutdown_queue();\\n}\\n'
+    unpatched_tail = '  }\n}\n'
+    patched_tail = '  }\n  forge_shutdown_queue();\n}\n'
     if cpp_text.endswith(unpatched_tail):
         cpp.write_text(cpp_text[:-len(unpatched_tail)] + patched_tail, encoding="utf-8")
     elif not cpp_text.endswith(patched_tail):
