@@ -65,10 +65,23 @@ def main():
     assert android["featureProfile"] == "lite"
     assert packaging["canonicalPackagingUsesGradle"] is False
     assert packaging["gradleNdkVersionObserved"] != android["ndk"]
+    host_submodule = lock["sourceCompleteness"]["hostSubmodule"]
+    android_submodule = lock["sourceCompleteness"]["androidSubmodule"]
+    assert host_submodule["path"] == "lib/linux_x64"
+    assert android_submodule["path"] == "lib/android_arm64"
+    for submodule in (host_submodule, android_submodule):
+        assert len(submodule["commit"]) == 40
+        assert all(char in "0123456789abcdef" for char in submodule["commit"])
+        assert submodule["remote"].startswith("https://projects.blender.org/")
+    assert len(android["vulkanHeadersCommit"]) == 40
+    assert all(char in "0123456789abcdef" for char in android["vulkanHeadersCommit"])
+    assert android["vulkanHeadersVersion"] == "1.4.341"
 
     print(
         f"FCP v0 schema OK: {len(command_names)} command variants; "
-        f"runtime lock pinned at {runtime['commit'][:12]}"
+        f"runtime lock pinned at {runtime['commit'][:12]}; "
+        f"Android deps {android_submodule['commit'][:12]}; "
+        f"Vulkan headers {android['vulkanHeadersVersion']}"
     )
 
 
