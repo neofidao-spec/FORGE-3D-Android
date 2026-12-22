@@ -94,7 +94,7 @@ def main() -> int:
         with zipfile.ZipFile(io.BytesIO(archive.read(runtime_name))) as runtime:
             runtime_names = set(runtime.namelist())
             for name in sorted(runtime_names):
-                match = re.search(r"^(.*)\\.cpython-(\\d+)-darwin\\.so$", name)
+                match = re.search(r"^(.*)\.cpython-(\d+)-darwin\.so$", name)
                 if not match:
                     continue
                 runtime_darwin_modules.append(name)
@@ -108,7 +108,7 @@ def main() -> int:
                 with runtime.open(alias) as stream:
                     header = stream.read(20)
                 if (
-                    len(header) < 20 or header[:4] != b"\\x7fELF" or
+                    len(header) < 20 or header[:4] != b"\x7fELF" or
                     header[4] != 2 or header[5] != 1 or
                     struct.unpack_from("<H", header, 18)[0] != 183
                 ):
