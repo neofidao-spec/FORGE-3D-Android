@@ -1,0 +1,168 @@
+# Native Integration POC Gate
+
+Status: **investigation complete; implementation gate not yet passed**  
+Source audited: `simfeo/blender` branch `android`, commit
+`ee5957e36dc9330f84fa0b8569748f98b05233d9`.
+
+This document records source-level facts and the proof required before FORGE
+ships an Android shell around Blender. It is not a claim that a working APK
+exists.
+
+## 1. Confirmed source facts
+
+### Blender owns a NativeActivity surface
+
+- The Android launcher class extends `android.app.NativeActivity`.
+- The native entry point is `GHOST_AndroidMain.cc`; Android's app glue owns
+  the lifecycle/frame loop and Blender is advanced through
+  `WM_main_loop_body`.
+- `GHOST_SystemAndroid::createWindow()` creates exactly one
+  `GHOST_WindowAndroid`. It returns failure if a second window is requested.
+- `GHOST_WindowAndroid` owns an `ANativeWindow` and a Vulkan context.
+- The Java activity currently calls `addContentView()` only for a 1x1
+  `InputView`, used for soft-keyboard input. This is not evidence that a
+  full-screen Compose/View overlay will layer correctly over the Vulkan
+  surface or receive touch events without stealing viewport input.
+
+**Consequence:** do not start by assuming a normal Android overlay will work.
+The overlay is an experiment with explicit pass/fail criteria. A separate
+Android Activity is not an acceptable shortcut because it would interrupt the
+editing surface and complicate state/lifecycle.
+
+### Input is already translated in GHOST
+
+- Android key and motion events enter `GHOST_SystemAndroid`.
+- Touch gestures are translated into GHOST mouse, wheel, and trackpad-style
+  events; stylus pressure/tilt is represented.
+- Java currently bridges keyboard text and file-open intents through JNI.
+- The GHOST system dispatches events on Blender's native loop.
+
+**Consequence:** FORGE controls must not mutate Blender data from arbitrary
+Android UI callbacks. The bridge must enqueue typed commands and execute them
+on Blender's owning thread, then publish read-only state back to Android.
+
+### File handling and permission constraints
+
+- The current Activity resolves `.blend` file intents and routes an already
+  running instance through a native open-file event.
+- The upstream manifest requests `MANAGE_EXTERNAL_STORAGE`; the Activity
+  opens Android's all-files-access settings page.
+- The current file path strategy is not a modern Storage Access Framework
+  implementation. Copying a content URI into cache can break relative texture
+  and linked-library paths.
+
+**Consequence:** FORGE should prefer Android's Storage Access Framework
+(`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`) and preserve URI
+permissions. Native Blender currently expects filesystem paths, so a
+document-provider bridge needs its own tested staging/commit strategy. Do not
+silently copy projects and claim full path fidelity. Do not request all-files
+access by default without a product and policy review.
+
+## 2. Build configuration discrepancy to resolve
+
+The audited branch's `env.sh` pins NDK
+`30.0.14904198-beta1` and explains that the prebuilt Android libraries need
+its libc++ symbols. The Gradle packaging module's `app/build.gradle` still
+declares `ndkVersion '28.2.13676358'`.
+
+The documented build path uses `package.sh` and SDK build tools directly,
+so the Gradle NDK declaration may not be exercised in the standard path.
+Nevertheless, it is a real source inconsistency. Before choosing Gradle as
+FORGE's build entry point, verify the exact toolchain selected by every
+invoked task and remove this mismatch in the integration branch. Never
+silently substitute NDK r28.
+
+## 3. UI integration options
+
+| Option | Strength | Main risk | Decision |
+|---|---|---|---|
+| Native Android overlay above the Blender surface | Native widgets, custom touch UX, independent design system | Surface Z-order, focus, touch routing, resize and lifecycle | **First experiment** |
+| Blender-native workspace/editor customization | One window and one event system; fewer surface issues | Deep Blender UI work, Python/editor limits, hard to achieve Android-native feel | Fallback if overlay fails |
+| Separate Activity / external viewer | Easy to prototype visually | Breaks live editing, state sync and input continuity | Rejected |
+
+The first experiment must use a minimal native View overlay (not a complete
+Compose app) to isolate Android surface behavior. Compose can be evaluated
+after the platform proof passes.
+
+## 4. Required POC tests
+
+A POC is **not passed** until all tests below are demonstrated on an Android
+device, with logs and a reproducible build record.
+
+1. Launch Blender and render a live Vulkan viewport.
+2. Display a transparent custom FORGE top bar and bottom tool dock above the
+   viewport without a black/blank surface, flicker, or incorrect Z-order.
+3. Tap a FORGE control and confirm the native overlay receives the tap.
+4. Tap/drag in the uncovered viewport and confirm Blender receives the
+   original pointer sequence with correct coordinates.
+5. Switch focus between overlay and viewport repeatedly; no stuck touch,
+   stuck modifier, or lost pointer-up event.
+6. Rotate/resize and background/foreground the app; no black surface, stale
+   viewport geometry, or permanently misplaced controls.
+7. Select the default cube, move it using a typed bridge command, undo, redo,
+   and confirm the Blender scene state.
+8. Save a real `.blend`, terminate the process, reopen the same file, and
+   verify object identity and transforms.
+9. Open a project containing an external texture; verify the texture remains
+   linked after open/save/reopen.
+10. Run a 10-minute interaction soak test and record crashes, ANRs, memory
+    pressure, and frame pacing.
+
+## 5. Typed bridge contract
+
+The first bridge must be intentionally small:
+
+- Commands: `SelectObject`, `SetTransform`, `Undo`, `Redo`,
+  `SaveProject`, `OpenProject`, `RequestSceneSnapshot`.
+- Every command has a request ID and explicit result status/error.
+- Commands are queued and drained on Blender's owning thread. No direct
+  `bpy` or Blender data access from Android's UI thread.
+- Scene snapshots are immutable DTOs containing only the fields needed by the
+  current UI. Do not serialize Blender's entire internal data model per frame.
+- UI state must distinguish pending, succeeded, rejected, and failed commands.
+- Save success is reported only after Blender confirms the save operation.
+
+No arbitrary Python execution endpoint is included in the initial bridge.
+
+## 6. Performance policy for the target phone
+
+The Redmi Note 13 Pro 4G is in the Helio G99 / Mali-G57 MC2 class. The source
+README reports one tablet with that SoC/GPU family, but this is not a device
+certification. The FORGE POC must measure on the actual phone.
+
+Initial mobile profile:
+- arm64-v8a only.
+- Vulkan vendor driver first; no forced Turnip dependency.
+- Lite Blender feature profile.
+- Conservative texture limits and render scale, configurable after profiling.
+- Avoid background scene scans and per-frame full-scene serialization.
+- Keep viewport interaction responsive before enabling expensive effects.
+
+Do not promise a frame rate, memory ceiling, or APK size until measured.
+
+## 7. Build and release gates
+
+- Pin source commit and toolchain versions.
+- Validate required Git LFS and submodules before expensive compilation.
+- Run a cheap preflight first; never make a pull-request workflow compile the
+  full Blender tree.
+- Build only from an explicit manual dispatch until the dependency footprint,
+  runner disk/time requirements, and cache behavior are known.
+- Verify APK signature, ABI, native library dependencies, manifest, and
+  installability before publishing an artifact.
+- Keep build logs and artifact checksums with each test build.
+- Do not call an APK production-ready until the device tests in section 4 pass.
+
+## 8. Immediate implementation order
+
+1. Resolve the upstream source and toolchain discrepancies in a dedicated
+   integration plan; do not fork the entire Blender tree into FORGE yet.
+2. Build a tiny overlay experiment against the pinned Android Blender build.
+3. Prove viewport/overlay layering and touch routing.
+4. Add the typed command queue and prove transform + undo/redo.
+5. Prove save/reopen and external asset fidelity.
+6. Only then expand the custom workspace into project browser, inspector,
+   object hierarchy, and contextual tool sheets.
+
+**Current result:** source-level feasibility is promising, but overlay,
+command-bridge, and real-device file round-trip gates remain untested.
