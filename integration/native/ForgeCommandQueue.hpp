@@ -3,10 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 
@@ -56,6 +56,8 @@ enum class EnqueueStatus {
   QueueFull,
   ShuttingDown,
   InvalidRequest,
+  DuplicateRequestId,
+  NonIncreasingSequence,
 };
 
 enum class DrainStatus {
@@ -70,6 +72,10 @@ enum class DrainStatus {
  * Construct this object on Blender's owning thread. Android/JNI producers may
  * enqueue validated commands from other threads. Only the owner thread may
  * drain and execute them. The queue does not call Blender APIs itself.
+ *
+ * Request IDs are unique for this queue's lifetime and accepted sequence
+ * numbers must be strictly increasing in enqueue order. The JNI/session layer
+ * must serialize producers so concurrent requests arrive in sequence order.
  *
  * The caller must translate each Command into the corresponding Blender
  * operator/data API inside the drain callback and return a terminal result
@@ -94,9 +100,19 @@ class CommandQueue final {
     if (shutting_down_) {
       return EnqueueStatus::ShuttingDown;
     }
+    if (seen_request_ids_.find(request.request_id) != seen_request_ids_.end()) {
+      return EnqueueStatus::DuplicateRequestId;
+    }
+    if (request.sequence <= last_sequence_) {
+      return EnqueueStatus::NonIncreasingSequence;
+    }
     if (queue_.size() >= capacity_) {
       return EnqueueStatus::QueueFull;
     }
+
+    // Record identity/sequence only after all rejectable capacity checks pass.
+    seen_request_ids_.insert(request.request_id);
+    last_sequence_ = request.sequence;
     queue_.push_back(std::move(request));
     return EnqueueStatus::Accepted;
   }
@@ -121,6 +137,7 @@ class CommandQueue final {
       }
 
       // Handler runs without the queue mutex held and on the owner thread.
+      // It must convert exceptions into a terminal INTERNAL_ERROR result.
       handler(std::move(request));
       ++drained;
     }
@@ -159,6 +176,8 @@ class CommandQueue final {
   const std::size_t capacity_;
   mutable std::mutex mutex_;
   std::deque<Request> queue_;
+  std::unordered_set<std::string> seen_request_ids_;
+  std::uint64_t last_sequence_ = 0;
   bool shutting_down_ = false;
 };
 
