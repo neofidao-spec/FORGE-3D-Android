@@ -404,8 +404,8 @@ def main() -> int:
         (cpp_text, "forge_shutdown_queue();", 2),
         (cpp_text, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
         (cpp_text, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
-        (java_text, "nativeRequestSceneSnapshot();", 1),
-        (java_text, "nativePollSceneSnapshot();", 1),
+        (java_text, "nativeRequestSceneSnapshot();", 2),
+        (java_text, "nativePollSceneSnapshot();", 2),
         (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
     ]
     for content, needle, expected in checks:
