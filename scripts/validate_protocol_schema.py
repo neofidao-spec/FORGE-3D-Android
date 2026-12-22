@@ -49,7 +49,27 @@ def main():
     assert len(vector["prefixItems"]) == 3
     assert all(item["type"] == "number" for item in vector["prefixItems"])
 
-    print(f"FCP v0 schema OK: {len(command_names)} command variants, fixed 3D vectors")
+    lock_path = schema_path.parents[1] / "upstream/blender-android.lock.json"
+    with lock_path.open("r", encoding="utf-8") as lock_file:
+        lock = json.load(lock_file, object_pairs_hook=reject_duplicate_keys)
+
+    runtime = lock["runtime"]
+    android = lock["android"]
+    packaging = lock["packaging"]
+    assert len(runtime["commit"]) == 40
+    assert all(char in "0123456789abcdef" for char in runtime["commit"])
+    assert runtime["status"] == "candidate-not-device-certified"
+    assert android["abi"] == "arm64-v8a"
+    assert android["minApi"] == 31
+    assert android["ndk"] == "30.0.14904198-beta1"
+    assert android["featureProfile"] == "lite"
+    assert packaging["canonicalPackagingUsesGradle"] is False
+    assert packaging["gradleNdkVersionObserved"] != android["ndk"]
+
+    print(
+        f"FCP v0 schema OK: {len(command_names)} command variants; "
+        f"runtime lock pinned at {runtime['commit'][:12]}"
+    )
 
 
 if __name__ == "__main__":
