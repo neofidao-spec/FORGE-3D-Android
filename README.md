@@ -39,7 +39,7 @@ Before building extensive UI, validate these gates in order:
 5. Document unsupported features and data-loss safeguards.
 6. Only then commit to the production app architecture and UI implementation.
 
-See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDROID_PORT_AUDIT.md), [Build reproducibility plan](docs/BUILD_REPRODUCIBILITY.md), [Feasibility gates](docs/FEASIBILITY.md), [Compatibility test plan](docs/BLEND_COMPATIBILITY.md), and [UX principles](docs/UX_PRINCIPLES.md). The custom interface direction is documented in [Design System](design/DESIGN_SYSTEM.md), [Workspace Specification](design/WORKSPACE_SPEC.md), [Component Specification](design/COMPONENTS.md), [Screen Flows](design/SCREEN_FLOWS.md), and [Icon System](design/ICON_SPEC.md). The first hand-authored portrait workspace blueprint is [here](design/mockups/01-workspace-portrait.svg).
+See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDROID_PORT_AUDIT.md), [Native integration POC gates](docs/NATIVE_INTEGRATION_POC_GATE.md), [Build reproducibility plan](docs/BUILD_REPRODUCIBILITY.md), [Feasibility gates](docs/FEASIBILITY.md), [Compatibility test plan](docs/BLEND_COMPATIBILITY.md), and [UX principles](docs/UX_PRINCIPLES.md). The custom interface direction is documented in [Design System](design/DESIGN_SYSTEM.md), [Workspace Specification](design/WORKSPACE_SPEC.md), [Component Specification](design/COMPONENTS.md), [Screen Flows](design/SCREEN_FLOWS.md), and [Icon System](design/ICON_SPEC.md). The first hand-authored portrait workspace blueprint is [here](design/mockups/01-workspace-portrait.svg).
 
 ## Build status
 
