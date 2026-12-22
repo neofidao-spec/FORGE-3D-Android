@@ -9,6 +9,13 @@ on:
       - "scripts/prepare_blender_android_runtime.sh"
       - "upstream/blender-android.lock.json"
       - ".github/workflows/blender-android-lite-build.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/prepare_blender_android_runtime.sh"
+      - "upstream/blender-android.lock.json"
+      - ".github/workflows/blender-android-lite-build.yml"
 
 permissions:
   contents: read
