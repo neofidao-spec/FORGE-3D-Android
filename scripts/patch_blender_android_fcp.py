@@ -85,7 +85,7 @@ static std::string forge_json_escape(const char *text)
   while (bytes[i] != 0) {
     const unsigned char c = bytes[i];
     if (c == '"' || c == '\\') {
-      out << '\\\\' << static_cast<char>(c);
+      out << '\\' << static_cast<char>(c);
       ++i;
     }
     else if (c < 0x20) {
