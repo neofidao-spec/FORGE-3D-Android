@@ -55,8 +55,19 @@ jobs:
             -o "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip"
           echo "26b746e5a1e7ac3371f2a862a2f52a7c0740aa8a  $RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" | sha1sum --check -
           unzip -q "$RUNNER_TEMP/ndk-download/android-ndk-r30-beta1-linux.zip" -d "$RUNNER_TEMP/ndk-download"
-          test -d "$RUNNER_TEMP/ndk-download/android-ndk-r30"
-          mv "$RUNNER_TEMP/ndk-download/android-ndk-r30" "$HOME/android-sdk/ndk/30.0.14904198-beta1"
+          # Do not assume the archive's top-level directory name: preview
+          # releases have used both versioned and unversioned directory names.
+          mapfile -t NDK_DIRS < <(find "$RUNNER_TEMP/ndk-download" -mindepth 1 -maxdepth 1 -type d -name 'android-ndk-*' -print)
+          if [[ "${#NDK_DIRS[@]}" -ne 1 ]]; then
+            echo "Expected exactly one extracted android-ndk-* directory; found ${#NDK_DIRS[@]}:" >&2
+            printf '%s\n' "${NDK_DIRS[@]}" >&2
+            exit 1
+          fi
+          NDK_SOURCE="${NDK_DIRS[0]}"
+          echo "Extracted NDK directory: $NDK_SOURCE"
+          test -x "$NDK_SOURCE/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          mv "$NDK_SOURCE" "$HOME/android-sdk/ndk/30.0.14904198-beta1"
+          test -x "$HOME/android-sdk/ndk/30.0.14904198-beta1/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
           SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -x "$SDKMANAGER"
           set +o pipefail
