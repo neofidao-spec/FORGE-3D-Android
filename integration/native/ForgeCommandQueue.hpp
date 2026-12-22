@@ -2,10 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -83,6 +87,65 @@ enum class DrainStatus {
  * operator/data API inside the drain callback and return a terminal result
  * through a separate result channel.
  */
+inline bool is_valid_request_id(const std::string_view id)
+{
+  if (id.size() != 36) {
+    return false;
+  }
+  for (std::size_t i = 0; i < id.size(); ++i) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) {
+      if (id[i] != '-') {
+        return false;
+      }
+      continue;
+    }
+    const char c = id[i];
+    const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                     (c >= 'A' && c <= 'F');
+    if (!hex) {
+      return false;
+    }
+  }
+  const char version = id[14];
+  const char variant = id[19];
+  const bool valid_version = version >= '1' && version <= '8';
+  const bool valid_variant = variant == '8' || variant == '9' || variant == 'a' ||
+                             variant == 'b' || variant == 'A' || variant == 'B';
+  return valid_version && valid_variant;
+}
+
+inline bool is_valid_vector3(const Vector3 &v)
+{
+  const double max_float = static_cast<double>(std::numeric_limits<float>::max());
+  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
+         std::abs(v.x) <= max_float && std::abs(v.y) <= max_float &&
+         std::abs(v.z) <= max_float;
+}
+
+inline bool is_valid_command(const Command &command)
+{
+  return std::visit(
+      [](const auto &value) {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, SelectObject>) {
+          return !value.object_id.empty() && value.object_id.size() <= 128;
+        }
+        else if constexpr (std::is_same_v<T, SetObjectTransform>) {
+          return !value.object_id.empty() && value.object_id.size() <= 128 &&
+                 is_valid_vector3(value.location) && is_valid_vector3(value.rotation_euler) &&
+                 is_valid_vector3(value.scale);
+        }
+        else if constexpr (std::is_same_v<T, SaveProject> ||
+                           std::is_same_v<T, OpenProject>) {
+          return !value.document_token.empty() && value.document_token.size() <= 2048;
+        }
+        else {
+          return true;
+        }
+      },
+      command);
+}
+
 class CommandQueue final {
  public:
   explicit CommandQueue(std::size_t capacity = 128, std::size_t recent_id_limit = 4096)
@@ -95,7 +158,8 @@ class CommandQueue final {
 
   EnqueueStatus enqueue(Request request)
   {
-    if (request.request_id.empty() || request.sequence == 0) {
+    if (!is_valid_request_id(request.request_id) || request.sequence == 0 ||
+        !is_valid_command(request.command)) {
       return EnqueueStatus::InvalidRequest;
     }
 
