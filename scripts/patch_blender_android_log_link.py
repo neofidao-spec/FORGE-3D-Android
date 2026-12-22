@@ -11,8 +11,10 @@ def main() -> int:
         raise SystemExit(f'Android platform CMake file missing: {path}')
     source = path.read_text(encoding='utf-8')
     line = 'list(APPEND PLATFORM_LINKLIBS -llog)'
-    if line in source:
-        print('Android log library link already present.')
+    if source.count(line) > 1:
+        raise SystemExit('Android log library link appears more than once; refusing ambiguous configuration')
+    if source.count(line) == 1:
+        print('Android log library link already present exactly once.')
         return 0
     anchor = 'include(${CMAKE_SOURCE_DIR}/build_files/android/android_features_${BLENDER_ANDROID_CONFIG}.cmake)\n'
     if source.count(anchor) != 1:
