@@ -104,7 +104,7 @@ Android must query state before retrying a non-idempotent command.
 
 1. Reject malformed JSON, unknown versions, unknown commands, NaN, and
    infinity without crashing the process.
-2. Reject duplicate request IDs and non-increasing sequence numbers.
+2. Reject malformed UUIDs, duplicate request IDs, non-increasing sequence numbers, oversized IDs/tokens, and transform values that overflow Blender's float storage.
 3. Verify all Blender mutations execute on the Blender main thread.
 4. Queue saturation returns `QUEUE_FULL`; it never blocks the UI thread.
 5. A stale object ID returns `STALE_OBJECT_ID` and does not mutate another
@@ -135,9 +135,10 @@ inside `.blend` files.
 
 ## Current contract-test coverage
 
-The standalone C++ queue deduplicates request IDs in a bounded recent-ID
-window (default 4096 entries) and enforces strictly increasing accepted
-sequence numbers. The JNI/session layer must serialize concurrent producers to
+The standalone C++ queue validates canonical UUIDs and command payload bounds,
+rejects non-finite or non-float-representable transforms, deduplicates request
+IDs in a bounded recent-ID window (default 4096 entries), and enforces strictly
+increasing accepted sequence numbers. The JNI/session layer must serialize concurrent producers to
 preserve that order. A full queue does not consume a sequence number, so the
 caller may retry the same sequence after capacity becomes available; it must
 use a fresh request ID for a new request. The monotonic sequence watermark
