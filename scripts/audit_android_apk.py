@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import pathlib
 import re
 import struct
@@ -85,6 +86,35 @@ def main() -> int:
         if failures:
             raise SystemExit("Native library ABI audit failed:\n" + "\n".join(failures))
 
+        runtime_alias_count = 0
+        runtime_darwin_modules = []
+        runtime_name = "assets/blender_runtime.zip"
+        if runtime_name not in names:
+            raise SystemExit("Missing bundled Blender runtime ZIP")
+        with zipfile.ZipFile(io.BytesIO(archive.read(runtime_name))) as runtime:
+            runtime_names = set(runtime.namelist())
+            for name in sorted(runtime_names):
+                match = re.search(r"^(.*)\\.cpython-(\\d+)-darwin\\.so$", name)
+                if not match:
+                    continue
+                runtime_darwin_modules.append(name)
+                alias = (
+                    f"{match.group(1)}.cpython-{match.group(2)}-aarch64-linux-android.so"
+                )
+                if alias not in runtime_names:
+                    raise SystemExit(
+                        f"Python extension is not importable on Android: missing {alias}"
+                    )
+                with runtime.open(alias) as stream:
+                    header = stream.read(20)
+                if (
+                    len(header) < 20 or header[:4] != b"\\x7fELF" or
+                    header[4] != 2 or header[5] != 1 or
+                    struct.unpack_from("<H", header, 18)[0] != 183
+                ):
+                    raise SystemExit(f"Normalized Python extension is not AArch64 ELF: {alias}")
+                runtime_alias_count += 1
+
     digest_state = hashlib.sha256()
     with apk.open("rb") as apk_stream:
         for chunk in iter(lambda: apk_stream.read(1024 * 1024), b""):
@@ -99,7 +129,9 @@ def main() -> int:
         "abi=arm64-v8a",
         f"native_library_count={len(native)}",
         "elf_validation=PASS (ELF64 little-endian, AArch64)",
-        f"darwin_tagged_filenames={len(darwin_named)}",
+        f"darwin_tagged_native_library_filenames={len(darwin_named)}",
+        f"runtime_darwin_python_extensions={len(runtime_darwin_modules)}",
+        f"runtime_android_import_aliases={runtime_alias_count}",
         f"manage_external_storage_permission={'PRESENT' if has_all_files_access else 'ABSENT'}",
         "",
         "Native libraries:",
