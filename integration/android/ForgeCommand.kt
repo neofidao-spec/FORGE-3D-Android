@@ -30,6 +30,13 @@ sealed interface ForgeCommand {
 
 data class Vector3(val x: Double, val y: Double, val z: Double) {
     fun isFinite(): Boolean = x.isFinite() && y.isFinite() && z.isFinite()
+
+    /** Blender transform storage is float-based; reject values that overflow on conversion. */
+    fun isFloatRepresentable(): Boolean {
+        val limit = Float.MAX_VALUE.toDouble()
+        return isFinite() && kotlin.math.abs(x) <= limit &&
+            kotlin.math.abs(y) <= limit && kotlin.math.abs(z) <= limit
+    }
 }
 
 enum class ForgeCommandStatus {
@@ -77,9 +84,9 @@ object ForgeCommandValidator {
             when {
                 command.objectId.isBlank() || command.objectId.length > 128 ->
                     "INVALID_ARGUMENT"
-                !command.location.isFinite() ||
-                    !command.rotationEuler.isFinite() ||
-                    !command.scale.isFinite() -> "INVALID_ARGUMENT"
+                !command.location.isFloatRepresentable() ||
+                    !command.rotationEuler.isFloatRepresentable() ||
+                    !command.scale.isFloatRepresentable() -> "INVALID_ARGUMENT"
                 else -> null
             }
 
