@@ -49,7 +49,7 @@ def main():
     assert len(vector["prefixItems"]) == 3
     assert all(item["type"] == "number" for item in vector["prefixItems"])
 
-    lock_path = schema_path.parents[1] / "upstream/blender-android.lock.json"
+    lock_path = schema_path.parents[2] / "upstream/blender-android.lock.json"
     with lock_path.open("r", encoding="utf-8") as lock_file:
         lock = json.load(lock_file, object_pairs_hook=reject_duplicate_keys)
 
