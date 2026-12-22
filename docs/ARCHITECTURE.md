@@ -37,8 +37,12 @@ Owns Storage Access Framework/document URIs, scoped storage, permissions, lifecy
 ## 5. File safety
 Prefer save-to-temporary-then-atomic-replace where platform semantics allow. Preserve the original until the new save is verified. Offer Save As before destructive format/version changes. Never claim a successful save solely because a write call returned.
 
-## 6. Integration decision gates
+## 6. FORGE-native experience direction
+
+The preferred experiment is a controlled Blender 3D viewport with a separately authored Android-native FORGE control surface. This is not yet an approved implementation: the team must prove surface layering, input arbitration, native command queueing, lifecycle/rotation, and undo/redo on a real Blender object. If the overlay approach is unstable, fall back to a Blender-native custom workspace or a deeper GHOST/window-manager adaptation. See docs/ANDROID_PORT_AUDIT.md and design/WORKSPACE_SPEC.md.
+
+## 7. Integration decision gates
 Do not choose Kotlin/Java UI, native bridge details, rendering backend, or build-system versions solely by preference. Select them after proving the available Blender Android integration and toolchain. Keep UI architecture independent so the integration can be replaced without redesigning the product.
 
-## 7. Explicitly deferred
+## 8. Explicitly deferred
 Full Cycles support; all Blender editor areas and desktop parity; plugin/add-on compatibility; collaboration/cloud sync; AI features requiring paid API calls.
