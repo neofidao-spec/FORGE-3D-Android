@@ -121,7 +121,7 @@ class CommandQueue final {
       }
 
       // Handler runs without the queue mutex held and on the owner thread.
-      std::forward<Handler>(handler)(std::move(request));
+      handler(std::move(request));
       ++drained;
     }
     return DrainStatus::Drained;
