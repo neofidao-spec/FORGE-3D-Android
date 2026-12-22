@@ -193,6 +193,7 @@ fi
 # Apply FORGE-specific packaging fixes only after the upstream source commit and
 # submodule pins have been verified. The patcher is idempotent and checks its anchor.
 export FORGE_ANDROID_REPO_ROOT="$ROOT"
+python3 "$ROOT/scripts/patch_blender_android_log_link.py" "$SOURCE_DIR"
 python3 "$ROOT/scripts/patch_blender_android_fcp.py" "$SOURCE_DIR" "$ROOT"
 python3 "$ROOT/scripts/patch_blender_android_packaging.py" "$SOURCE_DIR"
 
