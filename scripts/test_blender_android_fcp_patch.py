@@ -82,7 +82,8 @@ def main() -> int:
         assert "g_forge_snapshot_revision = 0;" in bridge_text
         assert "std::lock_guard<std::mutex> queue_lock(g_forge_queue_mutex);" in bridge_text
         assert "std::lock_guard<std::mutex> results_lock(g_forge_results_mutex);" in bridge_text
-        assert bridge_text.index("queue_lock(g_forge_queue_mutex)") < bridge_text.index("results_lock(g_forge_results_mutex)")
+        poll_start = bridge_text.index("Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot")
+        assert bridge_text.index("queue_lock(g_forge_queue_mutex)", poll_start) < bridge_text.index("results_lock(g_forge_results_mutex)", poll_start)
         assert "kMaxResults = 16" not in bridge_text
         assert "g_forge_results.size() == kMaxResults" not in bridge_text
         assert "forge_json_float(object->loc[0])" in bridge_text
