@@ -178,6 +178,11 @@ if (( ! BUILD )); then
   exit 0
 fi
 
+# Apply FORGE-specific packaging fixes only after the upstream source commit and
+# submodule pins have been verified. The patcher is idempotent and checks its anchor.
+export FORGE_ANDROID_REPO_ROOT="$ROOT"
+python3 "$ROOT/scripts/patch_blender_android_packaging.py" "$SOURCE_DIR"
+
 # env.sh owns the toolchain paths. Source it in a child shell, then verify the
 # exact NDK before invoking Blender's canonical build wrapper.
 (
