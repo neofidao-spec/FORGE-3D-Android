@@ -75,6 +75,15 @@ def main() -> int:
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
         assert "std::isfinite(value)" in bridge_text
+        # Backpressure must be checked before consuming a sequence number, and
+        # reservations are created only after the queue confirms acceptance.
+        request_start = bridge_text.index("Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot")
+        request_end = bridge_text.index("Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", request_start)
+        request_body = bridge_text[request_start:request_end]
+        assert request_body.index("g_forge_outstanding >= kForgeMaxOutstanding") < request_body.index("++g_forge_sequence")
+        assert request_body.index("g_forge_queue->enqueue") < request_body.index("++g_forge_outstanding")
+        assert "if (status == forge::bridge::EnqueueStatus::Accepted)" in request_body
+        assert "return -8;" in request_body
         assert "g_forge_outstanding >= kForgeMaxOutstanding" in bridge_text
         assert "++g_forge_outstanding" in bridge_text
         assert "--g_forge_outstanding" in bridge_text
