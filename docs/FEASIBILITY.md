@@ -29,3 +29,23 @@ Measure viewport frame-time distribution (median/p95), memory footprint and peak
 Verify critical flows, save integrity/recovery, privacy/offline behavior, license notices/source obligations, accessibility, and reproducible release builds from a tagged commit.
 
 A failed gate blocks dependent work. Do not hide failures by weakening tests.
+
+
+## Current research snapshot — 2026-12-22
+
+This snapshot is a starting point for validation, not an endorsement of a specific build.
+
+### Upstream Blender Android work
+- Blender's official Android platform-support work exists as an in-progress development branch/PR. The initial scope is platform/build support; touch and tablet UX are separate workstreams. See https://projects.blender.org/blender/blender/pulls/164188 and https://projects.blender.org/blender/blender/issues/164191.
+- Blender's November 2026 tablet roadmap says the initial platform milestone is aimed at high-end Android tablets and that full touch/pen workflows are subsequent work. Do not assume the upstream build is a polished phone app. See https://code.blender.org/2026/11/tablet-path-to-release/.
+
+### Community build candidate
+- A community-maintained Blender 5.3.0 Android build is available from the simfeo/blender line and is explicitly unofficial. Its published requirements are ARM64, Android 12/API 31+, and a Vulkan-capable GPU. The project lists Mali among supported GPU families and says the wide-support build was tested on selected Adreno, PowerVR, and tablet devices. It does **not** list the Redmi Note 13 Pro 4G as a tested device. See https://blenderandroid.github.io/.
+- The same project publishes a source repository and release history. Review the exact tag, source changes, dependency submodules, and license before adopting it. See https://github.com/simfeo/blender and https://blenderandroid.github.io/updates/2026-11-29-main-v5-3-0-android-20261129/.
+- Community APKs are not Blender Foundation releases. Treat them as feasibility candidates only, not a production dependency until we can build from pinned source and verify provenance.
+
+### Target-device implications
+Xiaomi's official specification for the Redmi Note 13 Pro 4G lists Helio G99-Ultra and Mali-G57 MC2. This makes the device part of the Mali family mentioned by the community build, but GPU family alone does not prove Vulkan feature/driver compatibility or runtime stability. The exact device OS, Vulkan version/extensions, and driver must be captured on the phone. See https://www.mi.co.id/id/product/redmi-note-13-pro/specs/.
+
+### Decision
+**Do not start a large native app implementation yet.** First inspect the community source and its build instructions, pin a candidate revision, produce a reproducible APK, and test it on the Redmi Note 13 Pro 4G. If the candidate cannot be built or its architecture prevents a clean custom mobile experience, reassess before investing in a wrapper or UI shell. No device compatibility claim is approved at this stage.
