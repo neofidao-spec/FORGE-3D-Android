@@ -18,14 +18,26 @@
     "jdk": 17,
     "cmakeMinimum": "3.26",
     "generator": "Ninja",
-    "featureProfile": "lite"
+    "featureProfile": "lite",
+    "vulkanHeadersVersion": "1.4.341",
+    "vulkanHeadersCommit": "b5c8f996196ba4aa6d8f97e52b5d3b6e70f7e4e2"
   },
   "sourceCompleteness": {
     "githubMirrorHasAllLfsObjects": false,
     "githubMirrorHasAllDependencySubmodules": false,
     "requiresLfs": true,
     "requiresAndroidArm64DependencySubmodule": true,
-    "dependencyInstructions": "build_files/android/BUILDING.md"
+    "dependencyInstructions": "build_files/android/BUILDING.md",
+    "hostSubmodule": {
+      "path": "lib/linux_x64",
+      "commit": "e92f1a54a92c774fbeb0cf51c4652bc510d9a50a",
+      "remote": "https://projects.blender.org/blender/lib-linux_x64.git"
+    },
+    "androidSubmodule": {
+      "path": "lib/android_arm64",
+      "commit": "a4f5559683c16104daa796943aad34fddf156385",
+      "remote": "https://projects.blender.org/blender/lib-android_arm64.git"
+    }
   },
   "packaging": {
     "canonicalEntryPoint": "build_files/android/build_apk.sh",
