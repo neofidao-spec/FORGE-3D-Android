@@ -120,10 +120,11 @@ Implementation status (2026-12-22): the repository now contains
 `scripts/patch_blender_android_fcp.py`, which applies a narrow patch to the
 pinned Android source during the reproducible build. The patch:
 
-- Copies the tested bounded `ForgeCommandQueue.hpp` into the GHOST Android
-  source directory.
-- Constructs the queue on the Android/Blender loop thread after
-  `g_context` is available.
+- Copies the tested bounded `ForgeCommandQueue.hpp` into Blender's `source/creator`
+  module and compiles `forge_android_bridge.cc` into the Android `libblender.so` target.
+- Keeps the GHOST platform layer free of Blender-kernel dependencies: the Android
+  loop calls narrow bridge hooks, and the creator-side bridge constructs the queue
+  on that same owner thread after `g_context` is available.
 - Exposes two JNI methods on `BlenderActivity`: enqueue a typed
   `RequestSceneSnapshot`, and poll for its terminal JSON result.
 - Drains at most four commands before each `WM_main_loop_body` call.
