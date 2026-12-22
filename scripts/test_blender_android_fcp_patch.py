@@ -13,10 +13,10 @@ CPP = '''#include "GHOST_ISystem.hh"
 #include "GHOST_SystemAndroid.hh"
 extern "C" void android_main(struct android_app *app)
 {
-  if (app->destroyRequested) {
-    return;
-  }
-  while (!app->destroyRequested) {
+      if (app->destroyRequested) {
+        return;
+      }
+      while (!app->destroyRequested) {
     if (g_context) {
       blender::WM_main_loop_body(g_context);
     }
