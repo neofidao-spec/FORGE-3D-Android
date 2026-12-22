@@ -47,7 +47,7 @@ def main():
     assert request_id["minLength"] == request_id["maxLength"] == 36
     assert request_id["format"] == "uuid"
     assert "pattern" in request_id
-    assert schema["properties"]["sequence"]["maximum"] == 9223372036854775807
+    assert schema["properties"]["sequence"]["maximum"] == 9007199254740991
 
     vector = schema["$defs"]["vector3"]
     assert vector["type"] == "object"
