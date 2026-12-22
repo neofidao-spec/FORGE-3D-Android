@@ -1,7 +1,6 @@
 # FCP v0 — Blender main-loop integration plan
 
-Status: source-level integration point verified; command execution is not yet
-implemented. This document is a build gate, not a claim of a working bridge.
+Status: read-only snapshot bridge source is integrated and has compiled in the pinned Android lite build; Android runtime execution and device acceptance are still unverified. This document remains a build/runtime gate, not a claim of a working editor.
 
 Pinned upstream source: simfeo/blender, branch android, commit
 ee5957e36dc9330f84fa0b8569748f98b05233d9.
@@ -140,16 +139,15 @@ The Java-side probe currently writes the returned snapshot to Android logcat
 with the `[FORGE-FCP]` tag. It is deliberately a diagnostic probe, not the
 final workspace UI. No overlay or Vulkan touch-routing assumption is made.
 
-### Remaining acceptance gates for this slice
+### Acceptance status for this slice
 
-- The next pinned Android build must compile this patched C++ and Java source.
-- The APK must be inspected to confirm the patch is in the built binary.
-- The diagnostic log must show a real default-scene snapshot from a running
-  Android process.
-- Repeated pause/resume, window loss/recreation, and shutdown must not race
-  queue lifetime.
-- Object IDs are valid only within the current Blender session; they must not
-  be persisted across project reloads.
+- **Passed:** pinned Android lite build #16 and #17 completed successfully, including the patched creator-side C++ bridge, Java declarations, CMake integration, APK verification, and artifact upload.
+- **Passed:** native queue contract tests and offline patcher regression tests pass in CI.
+- **Not yet proven:** the APK has not been launched on a physical Android device and no `[FORGE-FCP]` runtime snapshot log has been captured. Successful compilation is not proof that JNI symbol resolution, Activity startup, queue draining, or snapshot delivery works at runtime.
+- **Not yet proven:** repeated pause/resume, window loss/recreation, and shutdown under real Android lifecycle transitions.
+- Object IDs are valid only within the current Blender session; they must not be persisted across project reloads.
+
+Build evidence: [Android lite build #17](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51096709248). This build produces a Blender Android runtime candidate, not a complete FORGE mobile editor.
 
 Only `RequestSceneSnapshot` is currently accepted from Android. Selection,
 transform, undo/redo, save/open, SAF integration, the custom mobile workspace,
