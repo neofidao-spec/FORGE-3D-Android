@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "runtime": {
+    "repository": "https://github.com/simfeo/blender.git",
+    "ref": "android",
+    "commit": "ee5957e36dc9330f84fa0b8569748f98b05233d9",
+    "versionLabel": "Blender 5.3.0 Android candidate",
+    "license": "GPL-2.0-or-later",
+    "status": "candidate-not-device-certified"
+  },
+  "android": {
+    "abi": "arm64-v8a",
+    "minApi": 31,
+    "compileApi": 35,
+    "targetApi": 34,
+    "buildTools": "35.0.1",
+    "ndk": "30.0.14904198-beta1",
+    "jdk": 17,
+    "cmakeMinimum": "3.26",
+    "generator": "Ninja",
+    "featureProfile": "lite"
+  },
+  "sourceCompleteness": {
+    "githubMirrorHasAllLfsObjects": false,
+    "githubMirrorHasAllDependencySubmodules": false,
+    "requiresLfs": true,
+    "requiresAndroidArm64DependencySubmodule": true,
+    "dependencyInstructions": "build_files/android/BUILDING.md"
+  },
+  "packaging": {
+    "canonicalEntryPoint": "build_files/android/build_apk.sh",
+    "canonicalPackagingUsesGradle": false,
+    "gradleNdkVersionObserved": "28.2.13676358",
+    "gradleVersionMismatchMustBeResolvedBeforeGradlePackaging": true
+  }
+}
