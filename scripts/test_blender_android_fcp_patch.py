@@ -69,7 +69,7 @@ def main() -> int:
             '      blender::WM_main_loop_body(g_context);', '// missing anchor'), encoding="utf-8")
         result = run(source)
         assert result.returncode != 0
-        assert "expected exactly one" in result.stderr
+        assert "expected one anchor" in result.stderr
 
     print("Blender FCP patcher tests passed.")
     return 0
