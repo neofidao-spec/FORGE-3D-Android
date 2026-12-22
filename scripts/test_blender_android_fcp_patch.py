@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Offline tests for the pinned Blender FCP bridge patcher."""
+from __future__ import annotations
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PATCHER = ROOT / "scripts/patch_blender_android_fcp.py"
+
+CPP = '''#include "GHOST_ISystem.hh"
+#include "GHOST_SystemAndroid.hh"
+extern "C" void android_main(struct android_app *app)
+{
+  if (app->destroyRequested) {
+    return;
+  }
+  while (!app->destroyRequested) {
+    if (g_context) {
+      blender::WM_main_loop_body(g_context);
+    }
+  }
+}
+'''
+JAVA = '''package org.blender.blender;
+import android.os.Bundle;
+public class BlenderActivity {
+  private native void nativeOpenMainFile(String path);
+  private String logPath = null;
+  void onCreate() {
+    addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
+  }
+  /** Invisible view whose InputConnection captures IME text. */
+}
+'''
+
+def fixture(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    source = root / "upstream"
+    cpp = source / "intern/ghost/intern/GHOST_AndroidMain.cc"
+    java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
+    cpp.parent.mkdir(parents=True)
+    java.parent.mkdir(parents=True)
+    cpp.write_text(CPP, encoding="utf-8")
+    java.write_text(JAVA, encoding="utf-8")
+    return source, cpp
+
+def run(source: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(PATCHER), str(source), str(ROOT)],
+                          text=True, capture_output=True)
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        source, cpp = fixture(pathlib.Path(tmp))
+        first = run(source)
+        assert first.returncode == 0, first.stderr
+        patched = cpp.read_text(encoding="utf-8")
+        assert "forge_drain_commands();" in patched
+        assert "forge_shutdown_queue();" in patched
+        java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
+        assert "nativePollSceneSnapshot();" in java.read_text(encoding="utf-8")
+        second = run(source)
+        assert second.returncode == 0, second.stderr
+        assert cpp.read_text(encoding="utf-8") == patched
+
+    with tempfile.TemporaryDirectory() as tmp:
+        source, cpp = fixture(pathlib.Path(tmp))
+        cpp.write_text(cpp.read_text(encoding="utf-8").replace(
+            '      blender::WM_main_loop_body(g_context);', '// missing anchor'), encoding="utf-8")
+        result = run(source)
+        assert result.returncode != 0
+        assert "expected exactly one" in result.stderr
+
+    print("Blender FCP patcher tests passed.")
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
