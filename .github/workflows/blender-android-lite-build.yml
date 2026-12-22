@@ -121,7 +121,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh', 'scripts/patch_blender_android_fcp.py', 'integration/native/ForgeCommandQueue.hpp', '.github/workflows/blender-android-lite-build.yml') }}
+          key: blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh', 'scripts/patch_blender_android_fcp.py', 'scripts/patch_blender_android_packaging.py', 'integration/native/ForgeCommandQueue.hpp', '.github/workflows/blender-android-lite-build.yml') }}
           restore-keys: |
             blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh') }}-
             blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json') }}-
@@ -155,7 +155,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh', 'scripts/patch_blender_android_fcp.py', 'integration/native/ForgeCommandQueue.hpp', '.github/workflows/blender-android-lite-build.yml') }}
+          key: blender-android-ccache-${{ hashFiles('upstream/blender-android.lock.json', 'scripts/prepare_blender_android_runtime.sh', 'scripts/patch_blender_android_fcp.py', 'scripts/patch_blender_android_packaging.py', 'integration/native/ForgeCommandQueue.hpp', '.github/workflows/blender-android-lite-build.yml') }}
 
       - name: Verify APK and write build manifest
         shell: bash

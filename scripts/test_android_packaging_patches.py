@@ -58,18 +58,51 @@ class AndroidPackagingPatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = pathlib.Path(tmp)
             package = source / "build_files/android/apk/package.sh"
+            build_apk = source / "build_files/android/build_apk.sh"
             package.parent.mkdir(parents=True)
             anchor = '( cd "$PAYLOAD" && zip -qr -X "$ASSETS/blender_runtime.zip" . )'
-            package.write_text("#!/usr/bin/env bash\nSITE=/tmp/site\n" + anchor + "\n")
+            package.write_text(
+                "#!/usr/bin/env bash\n"
+                "SITE=/tmp/site\n"
+                'MSGFMT="$BUILD_BASE/build_host_tools_$CONFIG/bin/msgfmt"\n'
+                + anchor + "\n",
+                encoding="utf-8",
+            )
+            build_apk.write_text(
+                "#!/usr/bin/env bash\n"
+                'echo "=== [$CONFIG] host codegen tools ==="\n'
+                'if [ ! -x "$HOST/bin/makesdna" ]; then\n'
+                '  echo "building legacy host tools"\n'
+                'fi\n'
+                'cmake -S . -B "$BUILD" -G Ninja \\\n'
+                '  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_TOOLCHAIN_FILE" \\\n'
+                '  -DANDROID_ABI="$ANDROID_ABI"\n',
+                encoding="utf-8",
+            )
             first = self.run_script("patch_blender_android_packaging.py", str(source))
             self.assertEqual(first.returncode, 0, first.stderr)
-            patched = package.read_text()
-            self.assertEqual(patched.count("fix_android_python_extension_suffixes.py"), 1)
+            patched_pkg = package.read_text(encoding="utf-8")
+            patched_build = build_apk.read_text(encoding="utf-8")
+            self.assertEqual(patched_pkg.count("fix_android_python_extension_suffixes.py"), 1)
+            self.assertEqual(patched_pkg.count('MSGFMT="$BUILD/host_tools/bin/msgfmt"'), 1)
+            self.assertEqual(patched_build.count("FORGE_SKIP_LEGACY_HOST_TOOLS:-1"), 1)
+            self.assertEqual(patched_build.count('TARGET_FEATURES_ARGS=(-C "$FEATURES")'), 1)
+
+            for script in (package, build_apk):
+                syntax = subprocess.run(["bash", "-n", str(script)], text=True, capture_output=True)
+                self.assertEqual(syntax.returncode, 0, syntax.stderr)
+
             second = self.run_script("patch_blender_android_packaging.py", str(source))
             self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertEqual(package.read_text(), patched)
+            self.assertEqual(package.read_text(encoding="utf-8"), patched_pkg)
+            self.assertEqual(build_apk.read_text(encoding="utf-8"), patched_build)
 
-            package.write_text("#!/usr/bin/env bash\n" + anchor + "\n" + anchor + "\n")
+            package.write_text(
+                "#!/usr/bin/env bash\n"
+                'MSGFMT="$BUILD_BASE/build_host_tools_$CONFIG/bin/msgfmt"\n'
+                + anchor + "\n" + anchor + "\n",
+                encoding="utf-8",
+            )
             bad = self.run_script("patch_blender_android_packaging.py", str(source))
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn("exactly one", bad.stderr)
