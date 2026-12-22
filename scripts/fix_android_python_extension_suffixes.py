@@ -13,10 +13,19 @@ import argparse
 import hashlib
 import pathlib
 import re
+import shutil
 import struct
 
 
 DARWIN_SUFFIX = re.compile(r"^(?P<stem>.+)\.cpython-(?P<version>\d+)-darwin\.so$")
+
+
+def file_sha256(path: pathlib.Path) -> bytes:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.digest()
 
 
 def is_android_aarch64_elf(path: pathlib.Path) -> bool:
@@ -54,12 +63,11 @@ def main() -> int:
         target = source.with_name(
             f"{match.group('stem')}.cpython-{match.group('version')}-aarch64-linux-android.so"
         )
-        source_hash = hashlib.sha256(source.read_bytes()).digest()
         if target.exists():
-            if hashlib.sha256(target.read_bytes()).digest() != source_hash:
+            if file_sha256(target) != file_sha256(source):
                 raise SystemExit(f"Conflicting Android extension already exists: {target}")
             continue
-        target.write_bytes(source.read_bytes())
+        shutil.copy2(source, target)
         if not is_android_aarch64_elf(target):
             target.unlink(missing_ok=True)
             raise SystemExit(f"Generated alias failed ELF validation: {target}")

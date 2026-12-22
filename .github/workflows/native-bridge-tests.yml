@@ -80,17 +80,29 @@ jobs:
           python3 scripts/test_android_packaging_patches.py
           python3 scripts/test_blender_android_fcp_patch.py
 
+      - name: Restore pinned Kotlin compiler cache
+        uses: actions/cache@v4
+        env:
+          KOTLIN_VERSION: "2.2.20"
+          KOTLIN_COMPILER_SHA256: "81f0264c9073b5cbbdb3ff8418cf2c5dac076879fc156fa1a6462f5a5acc4420"
+        with:
+          path: ${{ runner.temp }}/kotlin
+          key: kotlin-compiler-${{ runner.os }}-2.2.20-81f0264c9073b5cbbdb3ff8418cf2c5dac076879fc156fa1a6462f5a5acc4420
+
       - name: Download pinned Kotlin compiler
         env:
           KOTLIN_VERSION: "2.2.20"
           KOTLIN_COMPILER_SHA256: "81f0264c9073b5cbbdb3ff8418cf2c5dac076879fc156fa1a6462f5a5acc4420"
         run: |
           java -version
-          curl --fail --location --retry 3 \
-            "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" \
-            --output "${RUNNER_TEMP}/kotlin-compiler.zip"
-          echo "${KOTLIN_COMPILER_SHA256}  ${RUNNER_TEMP}/kotlin-compiler.zip" | sha256sum --check
-          unzip -q "${RUNNER_TEMP}/kotlin-compiler.zip" -d "${RUNNER_TEMP}/kotlin"
+          if [[ ! -x "${RUNNER_TEMP}/kotlin/kotlinc/bin/kotlinc" ]]; then
+            curl --fail --location --retry 3 \
+              "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" \
+              --output "${RUNNER_TEMP}/kotlin-compiler.zip"
+            echo "${KOTLIN_COMPILER_SHA256}  ${RUNNER_TEMP}/kotlin-compiler.zip" | sha256sum --check
+            unzip -q "${RUNNER_TEMP}/kotlin-compiler.zip" -d "${RUNNER_TEMP}/kotlin"
+            rm -f "${RUNNER_TEMP}/kotlin-compiler.zip"
+          fi
 
       - name: Compile FCP Kotlin models
         run: |

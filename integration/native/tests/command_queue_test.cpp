@@ -97,5 +97,19 @@ int main()
   assert(bounded_ids.enqueue(Request{id(10), 4, Undo{}}) == EnqueueStatus::Accepted);
   assert(bounded_ids.enqueue(Request{id(13), 3, Undo{}}) ==
          EnqueueStatus::NonIncreasingSequence);
+
+  // Rotate well past recent_id_limit across multiple std::deque chunks to
+  // exercise string_view lifetime safety under ASan/UBSan.
+  CommandQueue rotating(4, 16);
+  for (unsigned seq = 1; seq <= 256; ++seq) {
+    assert(rotating.enqueue(Request{id(1000 + seq), seq, RequestSceneSnapshot{}}) ==
+           EnqueueStatus::Accepted);
+    if (seq > 1) {
+      assert(rotating.enqueue(Request{id(1000 + seq), seq + 1, Undo{}}) ==
+             EnqueueStatus::DuplicateRequestId);
+    }
+    assert(rotating.drain(1, [](Request) {}) == DrainStatus::Drained);
+  }
+  assert(rotating.enqueue(Request{id(1001), 257, Undo{}}) == EnqueueStatus::Accepted);
   return 0;
 }

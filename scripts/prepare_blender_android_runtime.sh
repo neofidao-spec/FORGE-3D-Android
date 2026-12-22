@@ -17,13 +17,18 @@ SOURCE_DIR="${FORGE_BLENDER_SOURCE_DIR:-$ROOT/.cache/blender-android-source}"
 BUILD=0
 INSTALL=0
 RUN=0
+INCREMENTAL=0
 
 usage() {
   cat <<'USAGE'
-Usage: prepare_blender_android_runtime.sh [--build] [--install] [--run]
-  --build    Build the pinned Blender Android lite APK (long, resource-heavy).
-  --install  Install the APK to an adb-connected Android device (requires --build).
-  --run      Launch the installed Blender app (requires --build and --install).
+Usage: prepare_blender_android_runtime.sh [--build] [--incremental] [--install] [--run]
+  --build        Build the pinned Blender Android lite APK (long, resource-heavy).
+  --incremental  Reuse existing host/target build trees when --build is set (local iteration).
+  --install      Install the APK to an adb-connected Android device (requires --build).
+  --run          Launch the installed Blender app (requires --build and --install).
+
+Environment:
+  FORGE_DISABLE_CCACHE=1  Disable automatic ccache compiler launcher detection.
 
 Required host: Linux x86_64, JDK 17, Android SDK, pinned NDK, CMake >= 3.26,
 Ninja, Git LFS, and Blender's documented native build prerequisites.
@@ -33,6 +38,7 @@ USAGE
 while (($#)); do
   case "$1" in
     --build) BUILD=1 ;;
+    --incremental) INCREMENTAL=1 ;;
     --install) INSTALL=1 ;;
     --run) RUN=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -93,7 +99,8 @@ if [[ ! -d "$SOURCE_DIR/.git" ]]; then
     echo "Source path exists but is not a Git checkout: $SOURCE_DIR" >&2
     exit 1
   fi
-  git clone --no-checkout "$BLENDER_REPO" "$SOURCE_DIR"
+  git clone --no-checkout --filter=blob:none "$BLENDER_REPO" "$SOURCE_DIR" || \
+    git clone --no-checkout "$BLENDER_REPO" "$SOURCE_DIR"
 fi
 
 ORIGIN="$(git -C "$SOURCE_DIR" remote get-url origin)"
@@ -103,7 +110,8 @@ if [[ "$ORIGIN" != "$BLENDER_REPO" ]]; then
   exit 1
 fi
 
-git -C "$SOURCE_DIR" fetch --no-tags origin "$BLENDER_COMMIT"
+git -C "$SOURCE_DIR" fetch --depth 1 --no-tags origin "$BLENDER_COMMIT" || \
+  git -C "$SOURCE_DIR" fetch --no-tags origin "$BLENDER_COMMIT"
 git -C "$SOURCE_DIR" checkout --detach "$BLENDER_COMMIT"
 ACTUAL_COMMIT="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
 [[ "$ACTUAL_COMMIT" == "$BLENDER_COMMIT" ]] || {
@@ -128,7 +136,8 @@ CONFIGURED_ANDROID_REMOTE="$(git -C "$SOURCE_DIR" config -f .gitmodules --get "s
 [[ "$CONFIGURED_ANDROID_REMOTE" == "$ANDROID_REMOTE" ]] || {
   echo "Unexpected Android submodule URL: $CONFIGURED_ANDROID_REMOTE" >&2; exit 1;
 }
-git -C "$SOURCE_DIR" -c "submodule.$HOST_LIB.update=checkout" submodule update --init "$HOST_LIB"
+git -C "$SOURCE_DIR" -c "submodule.$HOST_LIB.update=checkout" submodule update --init --depth 1 "$HOST_LIB" || \
+  git -C "$SOURCE_DIR" -c "submodule.$HOST_LIB.update=checkout" submodule update --init "$HOST_LIB"
 ACTUAL_HOST_REMOTE="$(git -C "$SOURCE_DIR/$HOST_LIB" remote get-url origin)"
 [[ "$ACTUAL_HOST_REMOTE" == "$HOST_REMOTE" ]] || {
   echo "Host submodule remote mismatch: $ACTUAL_HOST_REMOTE" >&2; exit 1;
@@ -139,7 +148,8 @@ ACTUAL_HOST_COMMIT="$(git -C "$SOURCE_DIR/$HOST_LIB" rev-parse HEAD)"
 }
 
 # Android prebuilt libraries are pinned independently from the source mirror.
-git -C "$SOURCE_DIR" submodule update --init "$ANDROID_LIB"
+git -C "$SOURCE_DIR" submodule update --init --depth 1 "$ANDROID_LIB" || \
+  git -C "$SOURCE_DIR" submodule update --init "$ANDROID_LIB"
 ACTUAL_ANDROID_REMOTE="$(git -C "$SOURCE_DIR/$ANDROID_LIB" remote get-url origin)"
 [[ "$ACTUAL_ANDROID_REMOTE" == "$ANDROID_REMOTE" ]] || {
   echo "Android submodule remote mismatch: $ACTUAL_ANDROID_REMOTE" >&2; exit 1;
@@ -152,9 +162,11 @@ ACTUAL_ANDROID_COMMIT="$(git -C "$SOURCE_DIR/$ANDROID_LIB" rev-parse HEAD)"
 # Vulkan headers are also pinned to an immutable commit, not a moving tag.
 VULKAN_SOURCE="$BUILD_BASE/src/Vulkan-Headers"
 if [[ ! -d "$VULKAN_SOURCE/.git" ]]; then
-  git clone "$VULKAN_REPO" "$VULKAN_SOURCE"
+  git clone --no-checkout --filter=blob:none "$VULKAN_REPO" "$VULKAN_SOURCE" || \
+    git clone --no-checkout "$VULKAN_REPO" "$VULKAN_SOURCE"
 fi
-git -C "$VULKAN_SOURCE" fetch --no-tags origin "$VULKAN_COMMIT"
+git -C "$VULKAN_SOURCE" fetch --depth 1 --no-tags origin "$VULKAN_COMMIT" || \
+  git -C "$VULKAN_SOURCE" fetch --no-tags origin "$VULKAN_COMMIT"
 git -C "$VULKAN_SOURCE" checkout --detach "$VULKAN_COMMIT"
 [[ "$(git -C "$VULKAN_SOURCE" rev-parse HEAD)" == "$VULKAN_COMMIT" ]] || {
   echo "Vulkan-Headers commit verification failed" >&2; exit 1;
@@ -231,9 +243,18 @@ PY
 
   # build.py hard-codes its output directory from the Blender checkout path.
   # Invoke the canonical build_apk.sh directly so BUILD_BASE remains explicit.
-  rm -rf "$BUILD_BASE/build_android_lite" \
-         "$BUILD_BASE/build_host_tools_lite" \
-         "$BUILD_BASE/android_apk_stage_lite"
+  if (( ! INCREMENTAL )); then
+    rm -rf "$BUILD_BASE/build_android_lite" \
+           "$BUILD_BASE/build_host_tools_lite" \
+           "$BUILD_BASE/android_apk_stage_lite"
+  else
+    echo "Incremental build enabled: reusing existing build directories under $BUILD_BASE"
+  fi
+  if [[ "${FORGE_DISABLE_CCACHE:-0}" != "1" ]] && command -v ccache >/dev/null 2>&1; then
+    export CMAKE_C_COMPILER_LAUNCHER="${CMAKE_C_COMPILER_LAUNCHER:-ccache}"
+    export CMAKE_CXX_COMPILER_LAUNCHER="${CMAKE_CXX_COMPILER_LAUNCHER:-ccache}"
+    echo "Compiler cache enabled: CMAKE_C_COMPILER_LAUNCHER=$CMAKE_C_COMPILER_LAUNCHER"
+  fi
   BUILD_BASE="$BUILD_BASE" "$SOURCE_DIR/build_files/android/build_apk.sh" lite
   APK="$BUILD_BASE/android_apk_stage_lite/blender-lite.apk"
   [[ -s "$APK" ]] || { echo "Build completed without expected APK: $APK" >&2; exit 1; }
