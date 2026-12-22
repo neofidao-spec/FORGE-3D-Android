@@ -46,7 +46,6 @@ jobs:
       NDK_SHA1: "26b746e5a1e7ac3371f2a862a2f52a7c0740aa8a"
       ANDROID_COMPILE_API: "35"
       ANDROID_BUILD_TOOLS: "35.0.1"
-      CCACHE_DIR: "${{ runner.temp }}/ccache"
       CCACHE_MAXSIZE: "2G"
       CCACHE_COMPRESS: "1"
       CCACHE_COMPILERCHECK: "content"
@@ -57,14 +56,27 @@ jobs:
       - name: Check out FORGE build definitions
         uses: actions/checkout@v5
 
+      - name: Configure cache directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${ANDROID_SDK_ROOT:-}"
+          test -n "${RUNNER_TEMP:-}"
+          {
+            echo "CCACHE_DIR=$RUNNER_TEMP/ccache"
+            echo "CACHED_NDK_DIR=$ANDROID_SDK_ROOT/ndk/$NDK_VERSION"
+            echo "CACHED_PLATFORM_DIR=$ANDROID_SDK_ROOT/platforms/android-$ANDROID_COMPILE_API"
+            echo "CACHED_BUILD_TOOLS_DIR=$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS"
+          } >> "$GITHUB_ENV"
+
       - name: Restore cached Android NDK and SDK packages
         id: android-toolchain-cache
         uses: actions/cache@v4
         with:
           path: |
-            ${{ env.ANDROID_SDK_ROOT }}/ndk/${{ env.NDK_VERSION }}
-            ${{ env.ANDROID_SDK_ROOT }}/platforms/android-${{ env.ANDROID_COMPILE_API }}
-            ${{ env.ANDROID_SDK_ROOT }}/build-tools/${{ env.ANDROID_BUILD_TOOLS }}
+            ${{ env.CACHED_NDK_DIR }}
+            ${{ env.CACHED_PLATFORM_DIR }}
+            ${{ env.CACHED_BUILD_TOOLS_DIR }}
           key: android-sdk-${{ runner.os }}-${{ env.NDK_VERSION }}-${{ env.NDK_SHA1 }}-api${{ env.ANDROID_COMPILE_API }}-bt${{ env.ANDROID_BUILD_TOOLS }}
 
       - name: Install missing host prerequisites
