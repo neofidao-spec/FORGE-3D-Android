@@ -1,0 +1,84 @@
+name: Blender Android lite runtime build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "integration/**"
+    paths:
+      - "scripts/prepare_blender_android_runtime.sh"
+      - "upstream/blender-android.lock.json"
+      - ".github/workflows/blender-android-lite-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blender-android-lite-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build pinned Blender Android lite candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Check out FORGE build definitions
+        uses: actions/checkout@v5
+
+      - name: Install missing host prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y git-lfs patchelf pkg-config
+          git lfs install --system
+          git lfs version
+          patchelf --version
+          pkg-config --version
+
+      - name: Record runner capacity before build
+        run: |
+          set -euo pipefail
+          echo "CPU: $(nproc)"
+          free -h
+          df -h /
+          java -version
+          cmake --version
+          ninja --version
+
+      - name: Prepare pinned Blender sources and build lite APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x scripts/prepare_blender_android_runtime.sh
+          scripts/prepare_blender_android_runtime.sh --build
+
+      - name: Verify APK and write build manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=".cache/blender_build_android/android_apk_stage_lite/blender-lite.apk"
+          test -s "$APK"
+          mkdir -p build/forge-artifacts
+          cp "$APK" build/forge-artifacts/blender-android-lite-candidate.apk
+          {
+            echo "artifact=blender-android-lite-candidate.apk"
+            echo "source_commit=$(python3 -c 'import json; print(json.load(open("upstream/blender-android.lock.json"))["runtime"]["commit"])')"
+            echo "profile=lite"
+            echo "abi=arm64-v8a"
+            echo "sha256=$(sha256sum "$APK" | awk '{print $1}')"
+            echo "size_bytes=$(stat -c '%s' "$APK")"
+          } | tee build/forge-artifacts/build-manifest.txt
+          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging "$APK" | head -n 20
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/.*\.so$' | head -n 30
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify "$APK"
+
+      - name: Upload Blender runtime candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blender-android-lite-candidate
+          path: build/forge-artifacts/
+          if-no-files-found: error
+          retention-days: 7
