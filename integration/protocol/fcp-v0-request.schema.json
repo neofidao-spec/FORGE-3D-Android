@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge3d.app/schemas/fcp-v0-request.schema.json",
+  "title": "FORGE Command Protocol v0 request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "requestId", "sequence", "command"],
+  "properties": {
+    "protocolVersion": { "const": 0 },
+    "requestId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 1 },
+    "command": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "RequestSceneSnapshot" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "objectId"],
+          "properties": {
+            "type": { "const": "SelectObject" },
+            "objectId": { "type": "string", "minLength": 1, "maxLength": 128 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "objectId", "location", "rotationEuler", "scale"],
+          "properties": {
+            "type": { "const": "SetObjectTransform" },
+            "objectId": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "location": { "$ref": "#/$defs/vector3" },
+            "rotationEuler": { "$ref": "#/$defs/vector3" },
+            "scale": { "$ref": "#/$defs/vector3" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "Undo" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type"],
+          "properties": { "type": { "const": "Redo" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "documentToken"],
+          "properties": {
+            "type": { "const": "SaveProject" },
+            "documentToken": { "type": "string", "minLength": 1, "maxLength": 2048 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "documentToken"],
+          "properties": {
+            "type": { "const": "OpenProject" },
+            "documentToken": { "type": "string", "minLength": 1, "maxLength": 2048 }
+          }
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "vector3": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    }
+  }
+}
