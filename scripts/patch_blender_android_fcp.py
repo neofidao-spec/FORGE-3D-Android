@@ -11,7 +11,7 @@ import pathlib
 import shutil
 import tempfile
 
-CPP_INCLUDES = r'''#include "BKE_context.hh"
+BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
 #include "DNA_layer_types.h"
@@ -19,6 +19,7 @@ CPP_INCLUDES = r'''#include "BKE_context.hh"
 #include "DNA_scene_types.h"
 #include "ForgeCommandQueue.hpp"
 
+#include <jni.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -124,7 +125,7 @@ static std::string forge_json_escape(const char *text)
   return out.str();
 }
 
-static std::string forge_snapshot_json(const std::string &request_id, bContext *context)
+static std::string forge_snapshot_json(const std::string &request_id, blender::bContext *context)
 {
   if (context == nullptr) {
     return "{\"protocolVersion\":0,\"requestId\":\"" + request_id +
@@ -191,7 +192,7 @@ static std::string forge_snapshot_json(const std::string &request_id, bContext *
   return out.str();
 }
 
-static void forge_drain_commands()
+static void forge_drain_commands(blender::bContext *context)
 {
   std::shared_ptr<forge::bridge::CommandQueue> queue;
   {
@@ -205,7 +206,7 @@ static void forge_drain_commands()
   queue->drain(4, [](forge::bridge::Request request) {
     try {
       if (std::holds_alternative<forge::bridge::RequestSceneSnapshot>(request.command)) {
-        forge_publish_result(forge_snapshot_json(request.request_id, g_context));
+        forge_publish_result(forge_snapshot_json(request.request_id, context));
       }
       else {
         forge_publish_result(
@@ -346,6 +347,9 @@ def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str, *,
         temporary = pathlib.Path(tmp.name)
     temporary.replace(path)
 
+BRIDGE_WRAPPERS = "\n\nnamespace blender {\nvoid FORGE_android_bridge_ensure(bContext * /*context*/)\n{\n  forge_ensure_queue();\n}\n\nvoid FORGE_android_bridge_drain(bContext *context)\n{\n  forge_drain_commands(context);\n}\n\nvoid FORGE_android_bridge_shutdown()\n{\n  forge_shutdown_queue();\n}\n}\n"
+FORWARD_DECLARATIONS = "void FORGE_android_bridge_ensure(bContext *C);\nvoid FORGE_android_bridge_drain(bContext *C);\nvoid FORGE_android_bridge_shutdown();\n"
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("blender_source", type=pathlib.Path)
@@ -356,32 +360,42 @@ def main() -> int:
 
     cpp = source / "intern/ghost/intern/GHOST_AndroidMain.cc"
     java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
+    cmake = source / "source/creator/CMakeLists.txt"
+    bridge_source = source / "source/creator/forge_android_bridge.cc"
     queue_source = repo / "integration/native/ForgeCommandQueue.hpp"
-    queue_target = source / "intern/ghost/intern/ForgeCommandQueue.hpp"
-    if not cpp.is_file() or not java.is_file() or not queue_source.is_file():
+    queue_target = source / "source/creator/ForgeCommandQueue.hpp"
+    if not cpp.is_file() or not java.is_file() or not cmake.is_file() or not queue_source.is_file():
         raise SystemExit("Pinned Blender Android source or FORGE queue header is missing")
 
     expected_header = queue_source.read_bytes()
     if queue_target.exists() and queue_target.read_bytes() != expected_header:
-        raise SystemExit("Refusing to overwrite a different ForgeCommandQueue.hpp in upstream source")
+        raise SystemExit("Refusing to overwrite a different ForgeCommandQueue.hpp in creator source")
     if not queue_target.exists():
         queue_target.write_bytes(expected_header)
 
-    replace_once(cpp, '#include "GHOST_SystemAndroid.hh"\n',
-                 CPP_INCLUDES, "C++ includes")
-    replace_once(cpp, 'extern "C" void android_main(struct android_app *app)\n{\n',
-                 CPP_BRIDGE + '\n',
-                 "C++ bridge insertion")
+    bridge_text = BRIDGE_INCLUDES + CPP_BRIDGE + BRIDGE_WRAPPERS
+    if bridge_source.exists():
+        if bridge_source.read_text(encoding="utf-8") != bridge_text:
+            raise SystemExit("Refusing to overwrite a different forge_android_bridge.cc")
+    else:
+        bridge_source.write_text(bridge_text, encoding="utf-8")
+
+    replace_once(cpp, 'void WM_main_loop_body(bContext *C);\n',
+                 FORWARD_DECLARATIONS, "GHOST bridge declarations")
     replace_once(cpp, '      blender::WM_main_loop_body(g_context);\n',
-                 '      forge_ensure_queue();\n      forge_drain_commands();\n',
-                 "Blender main-loop drain")
+                 '      blender::FORGE_android_bridge_ensure(g_context);\n'
+                 '      blender::FORGE_android_bridge_drain(g_context);\n',
+                 "Blender main-loop bridge")
     replace_once(cpp, '      if (app->destroyRequested) {\n        return;\n      }\n',
-                 '      if (app->destroyRequested) {\n        forge_shutdown_queue();\n        return;\n      }\n',
+                 '      if (app->destroyRequested) {\n'
+                 '        blender::FORGE_android_bridge_shutdown();\n'
+                 '        return;\n'
+                 '      }\n',
                  "early shutdown", replace=True)
     cpp_text = cpp.read_text(encoding="utf-8")
     trimmed_cpp = cpp_text.rstrip("\r\n")
     unpatched_tail = "  }\n}"
-    patched_tail = "  }\n  forge_shutdown_queue();\n}"
+    patched_tail = "  }\n  blender::FORGE_android_bridge_shutdown();\n}"
     if trimmed_cpp.endswith(unpatched_tail):
         patched_cpp = trimmed_cpp[:-len(unpatched_tail)] + patched_tail + "\n"
         cpp.write_text(patched_cpp, encoding="utf-8")
@@ -391,7 +405,9 @@ def main() -> int:
             + repr(trimmed_cpp[-80:])
         )
 
-
+    replace_once(cmake, '    creator_android.cc\n',
+                 '    creator_android.cc\n    forge_android_bridge.cc\n',
+                 "creator CMake source")
     replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
@@ -405,15 +421,18 @@ def main() -> int:
     replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
                  JAVA_DESTROY, "Java lifecycle cleanup")
 
-    # Verify all required hooks exactly once after patching.
+    # Verify the bridge is compiled into creator, not layered into GHOST.
     cpp_text = cpp.read_text(encoding="utf-8")
     java_text = java.read_text(encoding="utf-8")
+    bridge_check = bridge_source.read_text(encoding="utf-8")
+    cmake_text = cmake.read_text(encoding="utf-8")
     checks = [
-        (cpp_text, "forge_ensure_queue();", 1),
-        (cpp_text, "forge_drain_commands();", 1),
-        (cpp_text, "forge_shutdown_queue();", 2),
-        (cpp_text, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
-        (cpp_text, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
+        (cpp_text, "blender::FORGE_android_bridge_ensure(g_context);", 1),
+        (cpp_text, "blender::FORGE_android_bridge_drain(g_context);", 1),
+        (cpp_text, "blender::FORGE_android_bridge_shutdown();", 2),
+        (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
+        (bridge_check, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
+        (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 2),
         (java_text, "nativePollSceneSnapshot();", 2),
         (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
