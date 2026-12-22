@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""Apply the read-only FCP scene-snapshot bridge to the pinned Blender Android source.
+
+The patch intentionally implements only RequestSceneSnapshot. Mutating commands remain
+queued but are not accepted from Java until their Blender-side semantics are proven.
+"""
+from __future__ import annotations
+
+import argparse
+import pathlib
+import shutil
+import tempfile
+
+CPP_INCLUDES = r'''#include "BKE_context.hh"
+#include "BKE_layer.hh"
+#include "BKE_lib_id.hh"
+#include "DNA_layer_types.h"
+#include "DNA_object_types.h"
+#include "DNA_scene_types.h"
+#include "ForgeCommandQueue.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <iomanip>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <variant>
+'''
+CPP_BRIDGE = r'''
+/* FORGE FCP v0 read-only bridge. All Blender data access stays on this loop thread. */
+static std::mutex g_forge_queue_mutex;
+static std::shared_ptr<forge::bridge::CommandQueue> g_forge_queue;
+static std::uint64_t g_forge_sequence = 0;
+static std::mutex g_forge_results_mutex;
+static std::deque<std::string> g_forge_results;
+static std::uint64_t g_forge_snapshot_revision = 0;
+
+static void forge_ensure_queue()
+{
+  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+  if (!g_forge_queue) {
+    /* Constructed here, on the thread that owns bContext and Blender data. */
+    g_forge_queue = std::make_shared<forge::bridge::CommandQueue>(128, 4096);
+  }
+}
+
+static void forge_publish_result(std::string result)
+{
+  std::lock_guard<std::mutex> lock(g_forge_results_mutex);
+  constexpr std::size_t kMaxResults = 16;
+  if (g_forge_results.size() == kMaxResults) {
+    g_forge_results.pop_front();
+  }
+  g_forge_results.push_back(std::move(result));
+}
+
+/* Emit ASCII-only JSON so JNI NewStringUTF never receives raw 4-byte UTF-8. */
+static void forge_json_append_unicode(std::ostringstream &out, std::uint32_t cp)
+{
+  auto hex4 = [&out](std::uint16_t value) {
+    static constexpr char digits[] = "0123456789abcdef";
+    out << "\\\\u" << digits[(value >> 12) & 0xf] << digits[(value >> 8) & 0xf]
+        << digits[(value >> 4) & 0xf] << digits[value & 0xf];
+  };
+  if (cp <= 0xffff) {
+    hex4(static_cast<std::uint16_t>(cp));
+  }
+  else {
+    cp -= 0x10000;
+    hex4(static_cast<std::uint16_t>(0xd800 + (cp >> 10)));
+    hex4(static_cast<std::uint16_t>(0xdc00 + (cp & 0x3ff)));
+  }
+}
+
+static std::string forge_json_escape(const char *text)
+{
+  std::ostringstream out;
+  const auto *bytes = reinterpret_cast<const unsigned char *>(text ? text : "");
+  std::size_t i = 0;
+  while (bytes[i] != 0) {
+    const unsigned char c = bytes[i];
+    if (c == '"' || c == '\\\\') {
+      out << '\\\\' << static_cast<char>(c);
+      ++i;
+    }
+    else if (c < 0x20) {
+      static constexpr char digits[] = "0123456789abcdef";
+      out << "\\\\u00" << digits[c >> 4] << digits[c & 0xf];
+      ++i;
+    }
+    else if (c < 0x80) {
+      out << static_cast<char>(c);
+      ++i;
+    }
+    else {
+      std::uint32_t cp = 0xfffd;
+      std::size_t count = 0;
+      if ((c & 0xe0) == 0xc0) { cp = c & 0x1f; count = 2; }
+      else if ((c & 0xf0) == 0xe0) { cp = c & 0x0f; count = 3; }
+      else if ((c & 0xf8) == 0xf0) { cp = c & 0x07; count = 4; }
+      bool valid = count != 0;
+      for (std::size_t j = 1; valid && j < count; ++j) {
+        if (bytes[i + j] == 0 || (bytes[i + j] & 0xc0) != 0x80) {
+          valid = false;
+        }
+        else {
+          cp = (cp << 6) | (bytes[i + j] & 0x3f);
+        }
+      }
+      if (valid && ((count == 2 && cp < 0x80) || (count == 3 && cp < 0x800) ||
+                    (count == 4 && cp < 0x10000) || cp > 0x10ffff ||
+                    (cp >= 0xd800 && cp <= 0xdfff))) {
+        valid = false;
+      }
+      forge_json_append_unicode(out, valid ? cp : 0xfffd);
+      i += valid ? count : 1;
+    }
+  }
+  return out.str();
+}
+
+static std::string forge_snapshot_json(const std::string &request_id, bContext *context)
+{
+  if (context == nullptr) {
+    return "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request_id +
+           "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"CONTEXT_UNAVAILABLE\\"}";
+  }
+
+  ViewLayer *view_layer = CTX_data_view_layer(context);
+  Scene *scene = CTX_data_scene(context);
+  if (view_layer == nullptr || scene == nullptr) {
+    return "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request_id +
+           "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"SCENE_UNAVAILABLE\\"}";
+  }
+
+  constexpr std::size_t kMaxObjects = 500;
+  const auto bases = view_layer->object_bases_array();
+  const std::size_t total = bases.size();
+  const std::size_t count = std::min(total, kMaxObjects);
+  Base *active_base = view_layer->basact;
+  Object *active_object = active_base ? active_base->object : nullptr;
+  if (active_object != nullptr) {
+    BKE_lib_libblock_session_uid_ensure(&active_object->id);
+  }
+
+  const std::uint64_t revision = ++g_forge_snapshot_revision;
+  std::ostringstream out;
+  out << std::setprecision(7);
+  out << "{\\"protocolVersion\\":0,\\"status\\":\\"SUCCEEDED\\",\\"requestId\\":\\""
+      << request_id << "\\",\\"snapshotRevision\\":" << revision
+      << ",\\"scene\\":\\"" << forge_json_escape(scene->id.name + 2) << "\\""
+      << ",\\"totalObjectCount\\":" << total
+      << ",\\"objectCount\\":" << count
+      << ",\\"truncated\\":" << (total > count ? "true" : "false")
+      << ",\\"activeObjectId\\":";
+  if (active_object != nullptr) {
+    out << "\\"ob:" << active_object->id.session_uid << "\\"";
+  }
+  else {
+    out << "null";
+  }
+  out << ",\\"objects\\":[";
+  bool first = true;
+  for (std::size_t i = 0; i < count; ++i) {
+    Base *base = bases[i];
+    Object *object = base ? base->object : nullptr;
+    if (object == nullptr) {
+      continue;
+    }
+    BKE_lib_libblock_session_uid_ensure(&object->id);
+    if (!first) {
+      out << ',';
+    }
+    first = false;
+    out << "{\\"id\\":\\"ob:" << object->id.session_uid
+        << "\\",\\"name\\":\\"" << forge_json_escape(object->id.name + 2)
+        << "\\",\\"type\\":" << static_cast<int>(object->type)
+        << ",\\"selected\\":" << ((base->flag & BASE_SELECTED) ? "true" : "false")
+        << ",\\"active\\":" << (object == active_object ? "true" : "false")
+        << ",\\"location\\":[" << object->loc[0] << ',' << object->loc[1] << ','
+        << object->loc[2] << "],\\"rotationEuler\\":[" << object->rot[0] << ','
+        << object->rot[1] << ',' << object->rot[2] << "],\\"scale\\":["
+        << object->scale[0] << ',' << object->scale[1] << ',' << object->scale[2] << "]}";
+  }
+  out << "]}";
+  return out.str();
+}
+
+static void forge_drain_commands()
+{
+  std::shared_ptr<forge::bridge::CommandQueue> queue;
+  {
+    std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+    queue = g_forge_queue;
+  }
+  if (!queue) {
+    return;
+  }
+
+  queue->drain(4, [](forge::bridge::Request request) {
+    try {
+      if (std::holds_alternative<forge::bridge::RequestSceneSnapshot>(request.command)) {
+        forge_publish_result(forge_snapshot_json(request.request_id, g_context));
+      }
+      else {
+        forge_publish_result(
+            "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
+            "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"COMMAND_NOT_IMPLEMENTED\\"}");
+      }
+    }
+    catch (const std::exception &) {
+      forge_publish_result(
+          "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
+          "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"INTERNAL_ERROR\\"}");
+    }
+  });
+}
+
+static void forge_shutdown_queue()
+{
+  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+  if (g_forge_queue) {
+    g_forge_queue->begin_shutdown();
+    g_forge_queue->cancel_pending(); /* Owner thread: explicitly cancel remaining work. */
+    g_forge_queue.reset();
+  }
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*env*/,
+                                                                    jobject /*thiz*/)
+{
+  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+  if (!g_forge_queue) {
+    return 0; /* Blender startup has not published its context yet. */
+  }
+  const std::uint64_t sequence = ++g_forge_sequence;
+  char request_id[37];
+  std::snprintf(request_id,
+                sizeof(request_id),
+                "00000000-0000-4000-8000-%012llx",
+                static_cast<unsigned long long>(sequence));
+  forge::bridge::Request request;
+  request.request_id = request_id;
+  request.sequence = sequence;
+  request.command = forge::bridge::RequestSceneSnapshot{};
+  const forge::bridge::EnqueueStatus status = g_forge_queue->enqueue(std::move(request));
+  if (status == forge::bridge::EnqueueStatus::Accepted) {
+    return 1;
+  }
+  return -static_cast<jint>(status) - 1;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
+                                                                 jobject /*thiz*/)
+{
+  std::string result;
+  {
+    std::lock_guard<std::mutex> lock(g_forge_results_mutex);
+    if (g_forge_results.empty()) {
+      return nullptr;
+    }
+    result = std::move(g_forge_results.front());
+    g_forge_results.pop_front();
+  }
+  return env->NewStringUTF(result.c_str());
+}
+'''
+JAVA_IMPORTS = "import android.os.Handler;\nimport android.os.Looper;\n"
+JAVA_FIELDS = r'''
+  /* Temporary bridge diagnostics: exercise JNI -> owner-thread queue -> Blender snapshot. */
+  private final Handler forgeHandler = new Handler(Looper.getMainLooper());
+  private int forgeRequestAttempts = 0;
+  private int forgePollAttempts = 0;
+
+  private final Runnable forgePollResult = new Runnable() {
+    @Override
+    public void run() {
+      String result = nativePollSceneSnapshot();
+      if (result != null) {
+        Log.i(TAG, "[FORGE-FCP] " + result);
+        return;
+      }
+      if (++forgePollAttempts < 100) {
+        forgeHandler.postDelayed(this, 100);
+      }
+      else {
+        Log.w(TAG, "[FORGE-FCP] snapshot result timed out");
+      }
+    }
+  };
+
+  private final Runnable forgeRequestSnapshot = new Runnable() {
+    @Override
+    public void run() {
+      int status = nativeRequestSceneSnapshot();
+      if (status == 1) {
+        Log.i(TAG, "[FORGE-FCP] snapshot request accepted");
+        forgePollAttempts = 0;
+        forgeHandler.postDelayed(forgePollResult, 100);
+      }
+      else if (status == 0 && ++forgeRequestAttempts < 80) {
+        forgeHandler.postDelayed(this, 250);
+      }
+      else {
+        Log.w(TAG, "[FORGE-FCP] snapshot request rejected, status=" + status);
+      }
+    }
+  };
+'''
+JAVA_START = "    addContentView(inputView, new ViewGroup.LayoutParams(1, 1));\n"
+JAVA_DESTROY = r'''  @Override
+  protected void onDestroy() {
+    forgeHandler.removeCallbacks(forgeRequestSnapshot);
+    forgeHandler.removeCallbacks(forgePollResult);
+    super.onDestroy();
+  }
+
+'''
+def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    if insertion.strip() in source:
+        return
+    occurrences = source.count(anchor)
+    if occurrences != 1:
+        raise SystemExit(f"{label}: expected one anchor, found {occurrences}")
+    updated = source.replace(anchor, insertion + anchor, 1)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
+        tmp.write(updated)
+        temporary = pathlib.Path(tmp.name)
+    temporary.replace(path)
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("blender_source", type=pathlib.Path)
+    parser.add_argument("forge_repo_root", type=pathlib.Path)
+    args = parser.parse_args()
+    source = args.blender_source.resolve()
+    repo = args.forge_repo_root.resolve()
+
+    cpp = source / "intern/ghost/intern/GHOST_AndroidMain.cc"
+    java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
+    queue_source = repo / "integration/native/ForgeCommandQueue.hpp"
+    queue_target = source / "intern/ghost/intern/ForgeCommandQueue.hpp"
+    if not cpp.is_file() or not java.is_file() or not queue_source.is_file():
+        raise SystemExit("Pinned Blender Android source or FORGE queue header is missing")
+
+    expected_header = queue_source.read_bytes()
+    if queue_target.exists() and queue_target.read_bytes() != expected_header:
+        raise SystemExit("Refusing to overwrite a different ForgeCommandQueue.hpp in upstream source")
+    if not queue_target.exists():
+        queue_target.write_bytes(expected_header)
+
+    replace_once(cpp, '#include "GHOST_SystemAndroid.hh"\n',
+                 CPP_INCLUDES, "C++ includes")
+    replace_once(cpp, 'extern "C" void android_main(struct android_app *app)\n{\n',
+                 CPP_BRIDGE + '\nextern "C" void android_main(struct android_app *app)\n{\n',
+                 "C++ bridge insertion")
+    replace_once(cpp, '      blender::WM_main_loop_body(g_context);\n',
+                 '      forge_ensure_queue();\n      forge_drain_commands();\n',
+                 "Blender main-loop drain")
+    replace_once(cpp, '      if (app->destroyRequested) {\n        return;\n      }\n',
+                 '      if (app->destroyRequested) {\n        forge_shutdown_queue();\n        return;\n      }\n',
+                 "early shutdown")
+    replace_once(cpp, '  }\n}\n', '', "main-loop tail") if False else None
+    cpp_text = cpp.read_text(encoding="utf-8")
+    tail = '    if (g_context) {\n      blender::WM_main_loop_body(g_context);\n    }\n  }\n}\n'
+    if '    forge_shutdown_queue();\n  }\n}\n' not in cpp_text:
+        if cpp_text.count(tail) != 1:
+            raise SystemExit("C++ main-loop tail: expected exactly one shutdown anchor")
+        cpp.write_text(cpp_text.replace(tail, tail[:-4] + '  forge_shutdown_queue();\n}\n', 1),
+                       encoding="utf-8")
+
+    replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
+    replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
+                 '  private native int nativeRequestSceneSnapshot();\n'
+                 '  private native String nativePollSceneSnapshot();\n',
+                 "Java native declarations")
+    replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
+                 "Java diagnostic fields")
+    replace_once(java, JAVA_START,
+                 JAVA_START + '    forgeHandler.postDelayed(forgeRequestSnapshot, 1500);\n',
+                 "Java startup request")
+    replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
+                 JAVA_DESTROY, "Java lifecycle cleanup")
+
+    # Verify all required hooks exactly once after patching.
+    cpp_text = cpp.read_text(encoding="utf-8")
+    java_text = java.read_text(encoding="utf-8")
+    checks = [
+        (cpp_text, "forge_ensure_queue();", 1),
+        (cpp_text, "forge_drain_commands();", 1),
+        (cpp_text, "forge_shutdown_queue();", 2),
+        (cpp_text, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
+        (cpp_text, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
+        (java_text, "nativeRequestSceneSnapshot();", 1),
+        (java_text, "nativePollSceneSnapshot();", 1),
+        (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
+    ]
+    for content, needle, expected in checks:
+        if content.count(needle) != expected:
+            raise SystemExit(f"Post-patch verification failed for {needle!r}")
+    print("Applied/verified FORGE read-only scene snapshot bridge patch.")
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
