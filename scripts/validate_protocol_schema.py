@@ -43,11 +43,18 @@ def main():
     assert command_names == expected, f"command mismatch: {command_names ^ expected}"
     assert len(variants) == len(expected), "duplicate command variants detected"
 
+    request_id = schema["properties"]["requestId"]
+    assert request_id["minLength"] == request_id["maxLength"] == 36
+    assert request_id["format"] == "uuid"
+    assert "pattern" in request_id
+    assert schema["properties"]["sequence"]["maximum"] == 9223372036854775807
+
     vector = schema["$defs"]["vector3"]
-    assert vector["type"] == "array"
-    assert vector["minItems"] == vector["maxItems"] == 3
-    assert len(vector["prefixItems"]) == 3
-    assert all(item["type"] == "number" for item in vector["prefixItems"])
+    assert vector["type"] == "object"
+    assert vector["additionalProperties"] is False
+    assert vector["required"] == ["x", "y", "z"]
+    assert set(vector["properties"]) == {"x", "y", "z"}
+    assert all(item["type"] == "number" for item in vector["properties"].values())
 
     lock_path = schema_path.parents[2] / "upstream/blender-android.lock.json"
     with lock_path.open("r", encoding="utf-8") as lock_file:
