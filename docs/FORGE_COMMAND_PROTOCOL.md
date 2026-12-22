@@ -135,11 +135,14 @@ inside `.blend` files.
 
 ## Current contract-test coverage
 
-The standalone C++ queue enforces unique request IDs for its lifetime and
-strictly increasing sequence numbers in enqueue order. The JNI/session layer
-must serialize concurrent producers to preserve that order. A full queue does
-not consume a sequence number, so the caller may retry the same sequence after
-capacity becomes available; it must use a fresh request ID for a new request.
+The standalone C++ queue deduplicates request IDs in a bounded recent-ID
+window (default 4096 entries) and enforces strictly increasing accepted
+sequence numbers. The JNI/session layer must serialize concurrent producers to
+preserve that order. A full queue does not consume a sequence number, so the
+caller may retry the same sequence after capacity becomes available; it must
+use a fresh request ID for a new request. The monotonic sequence watermark
+continues to reject stale sequence replay after an ID ages out of the bounded
+window.
 
 GitHub Actions runs the C++17 queue tests with AddressSanitizer and
 UndefinedBehaviorSanitizer, and runs a dependency-free Python check for JSON
