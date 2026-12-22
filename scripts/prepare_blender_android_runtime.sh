@@ -65,9 +65,11 @@ BLENDER_REPO="$(read_lock runtime.repository)"
 BLENDER_COMMIT="$(read_lock runtime.commit)"
 HOST_LIB="$(read_lock sourceCompleteness.hostSubmodule.path)"
 HOST_COMMIT="$(read_lock sourceCompleteness.hostSubmodule.commit)"
+HOST_REMOTE="$(read_lock sourceCompleteness.hostSubmodule.remote)"
 ANDROID_LIB="$(read_lock sourceCompleteness.androidSubmodule.path)"
 ANDROID_COMMIT="$(read_lock sourceCompleteness.androidSubmodule.commit)"
-VULKAN_REPO="https://github.com/KhronosGroup/Vulkan-Headers.git"
+ANDROID_REMOTE="$(read_lock sourceCompleteness.androidSubmodule.remote)"
+VULKAN_REPO="$(read_lock android.vulkanHeadersRepository)"
 VULKAN_COMMIT="$(read_lock android.vulkanHeadersCommit)"
 VULKAN_VERSION="$(read_lock android.vulkanHeadersVersion)"
 NDK_VERSION="$(read_lock android.ndk)"
@@ -118,7 +120,19 @@ git -C "$SOURCE_DIR" lfs pull
 git -C "$SOURCE_DIR" lfs fsck
 
 # The host code generators need the matching Linux dependency submodule.
+CONFIGURED_HOST_REMOTE="$(git -C "$SOURCE_DIR" config -f .gitmodules --get "submodule.$HOST_LIB.url")"
+CONFIGURED_ANDROID_REMOTE="$(git -C "$SOURCE_DIR" config -f .gitmodules --get "submodule.$ANDROID_LIB.url")"
+[[ "$CONFIGURED_HOST_REMOTE" == "$HOST_REMOTE" ]] || {
+  echo "Unexpected host submodule URL: $CONFIGURED_HOST_REMOTE" >&2; exit 1;
+}
+[[ "$CONFIGURED_ANDROID_REMOTE" == "$ANDROID_REMOTE" ]] || {
+  echo "Unexpected Android submodule URL: $CONFIGURED_ANDROID_REMOTE" >&2; exit 1;
+}
 git -C "$SOURCE_DIR" -c "submodule.$HOST_LIB.update=checkout" submodule update --init "$HOST_LIB"
+ACTUAL_HOST_REMOTE="$(git -C "$SOURCE_DIR/$HOST_LIB" remote get-url origin)"
+[[ "$ACTUAL_HOST_REMOTE" == "$HOST_REMOTE" ]] || {
+  echo "Host submodule remote mismatch: $ACTUAL_HOST_REMOTE" >&2; exit 1;
+}
 ACTUAL_HOST_COMMIT="$(git -C "$SOURCE_DIR/$HOST_LIB" rev-parse HEAD)"
 [[ "$ACTUAL_HOST_COMMIT" == "$HOST_COMMIT" ]] || {
   echo "Host dependency commit mismatch: $ACTUAL_HOST_COMMIT != $HOST_COMMIT" >&2; exit 1;
@@ -126,6 +140,10 @@ ACTUAL_HOST_COMMIT="$(git -C "$SOURCE_DIR/$HOST_LIB" rev-parse HEAD)"
 
 # Android prebuilt libraries are pinned independently from the source mirror.
 git -C "$SOURCE_DIR" submodule update --init "$ANDROID_LIB"
+ACTUAL_ANDROID_REMOTE="$(git -C "$SOURCE_DIR/$ANDROID_LIB" remote get-url origin)"
+[[ "$ACTUAL_ANDROID_REMOTE" == "$ANDROID_REMOTE" ]] || {
+  echo "Android submodule remote mismatch: $ACTUAL_ANDROID_REMOTE" >&2; exit 1;
+}
 ACTUAL_ANDROID_COMMIT="$(git -C "$SOURCE_DIR/$ANDROID_LIB" rev-parse HEAD)"
 [[ "$ACTUAL_ANDROID_COMMIT" == "$ANDROID_COMMIT" ]] || {
   echo "Android dependency commit mismatch: $ACTUAL_ANDROID_COMMIT != $ANDROID_COMMIT" >&2; exit 1;
