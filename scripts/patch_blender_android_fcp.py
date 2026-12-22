@@ -369,12 +369,13 @@ def main() -> int:
                  '      if (app->destroyRequested) {\n        forge_shutdown_queue();\n        return;\n      }\n',
                  "early shutdown", replace=True)
     cpp_text = cpp.read_text(encoding="utf-8")
-    tail = '    if (g_context) {\n      blender::WM_main_loop_body(g_context);\n    }\n  }\n}\n'
-    if '    forge_shutdown_queue();\n  }\n}\n' not in cpp_text:
-        if cpp_text.count(tail) != 1:
-            raise SystemExit("C++ main-loop tail: expected exactly one shutdown anchor")
-        patched_tail = tail.replace('  }\n}\n', '  }\n  forge_shutdown_queue();\n}\n', 1)
-        cpp.write_text(cpp_text.replace(tail, patched_tail, 1), encoding="utf-8")
+    unpatched_tail = '  }\\n}\\n'
+    patched_tail = '  }\\n  forge_shutdown_queue();\\n}\\n'
+    if cpp_text.endswith(unpatched_tail):
+        cpp.write_text(cpp_text[:-len(unpatched_tail)] + patched_tail, encoding="utf-8")
+    elif not cpp_text.endswith(patched_tail):
+        raise SystemExit("C++ main-loop tail: expected the pinned Android loop to end at file scope")
+
 
     replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
