@@ -50,7 +50,12 @@ jobs:
           fi
           SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -x "$SDKMANAGER"
+          # sdkmanager exits after accepting licenses, which can close the pipe
+          # before yes exits. Keep pipefail disabled only for this pipeline so
+          # the sdkmanager (right-hand command) exit status remains authoritative.
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" --sdk_root="$HOME/android-sdk" \
             "ndk;30.0.14904198-beta1" \
             "platforms;android-35" \
