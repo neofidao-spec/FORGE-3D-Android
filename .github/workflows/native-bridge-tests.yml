@@ -1,0 +1,94 @@
+name: Native bridge contract tests
+
+on:
+  pull_request:
+    paths:
+      - "integration/native/**"
+      - "integration/protocol/**"
+      - "integration/android/**"
+      - "upstream/**"
+      - "scripts/**"
+      - ".github/workflows/native-bridge-tests.yml"
+  push:
+    branches:
+      - main
+      - "integration/**"
+    paths:
+      - "integration/native/**"
+      - "integration/protocol/**"
+      - "integration/android/**"
+      - "upstream/**"
+      - "scripts/**"
+      - ".github/workflows/native-bridge-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-bridge-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-queue:
+    name: C++17 queue tests (ASan/UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Configure
+        run: >-
+          cmake -S integration/native/tests
+          -B build/forge-queue
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build/forge-queue --parallel 2
+
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build/forge-queue --output-on-failure
+
+  protocol-schema:
+    name: Protocol schema integrity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Validate JSON and protocol invariants
+        run: python3 scripts/validate_protocol_schema.py
+
+      - name: Check runtime preparation script syntax
+        run: bash -n scripts/prepare_blender_android_runtime.sh
+
+      - name: Download pinned Kotlin compiler
+        env:
+          KOTLIN_VERSION: "2.2.20"
+          KOTLIN_COMPILER_SHA256: "81f0264c9073b5cbbdb3ff8418cf2c5dac076879fc156fa1a6462f5a5acc4420"
+        run: |
+          java -version
+          curl --fail --location --retry 3 \
+            "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" \
+            --output "${RUNNER_TEMP}/kotlin-compiler.zip"
+          echo "${KOTLIN_COMPILER_SHA256}  ${RUNNER_TEMP}/kotlin-compiler.zip" | sha256sum --check
+          unzip -q "${RUNNER_TEMP}/kotlin-compiler.zip" -d "${RUNNER_TEMP}/kotlin"
+
+      - name: Compile FCP Kotlin models
+        run: |
+          "${RUNNER_TEMP}/kotlin/kotlinc/bin/kotlinc" \
+            integration/android/ForgeCommand.kt \
+            integration/android/ForgeCommandContractTest.kt \
+            -jvm-target 17 \
+            -Werror \
+            -d "${RUNNER_TEMP}/forge-kotlin-classes"
+          "${RUNNER_TEMP}/kotlin/kotlinc/bin/kotlin" \
+            -classpath "${RUNNER_TEMP}/forge-kotlin-classes" \
+            app.forge3d.bridge.ForgeCommandContractTestKt

@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+project(forge_command_queue_tests LANGUAGES CXX)
+
+enable_testing()
+add_executable(forge_command_queue_test command_queue_test.cpp)
+target_compile_features(forge_command_queue_test PRIVATE cxx_std_17)
+target_include_directories(forge_command_queue_test PRIVATE ..)
+find_package(Threads REQUIRED)
+target_link_libraries(forge_command_queue_test PRIVATE Threads::Threads)
+add_test(NAME forge_command_queue_test COMMAND forge_command_queue_test)

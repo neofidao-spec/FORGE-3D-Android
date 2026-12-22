@@ -1,6 +1,6 @@
 # Android build reproducibility plan
 
-**Status:** Design only. No Android build has been executed by FORGE CI yet.
+**Status:** Pinned source-preparation script and toolchain preflight are implemented. No full Blender Android build or device test has been executed by FORGE CI yet.
 
 ## 1. Pin the inputs
 
@@ -97,3 +97,36 @@ A cache miss must still be able to build from clean sources.
 ## 9. Definition of reproducible
 
 A build is reproducible enough for the next milestone only after two clean runs from the same pinned inputs complete successfully and produce installable APKs with matching package metadata. Binary byte-for-byte identity is desirable but is not assumed until signing, timestamps, and archive ordering are normalized.
+
+
+## 10. Current pinned preparation implementation
+
+The runtime manifest is `upstream/blender-android.lock.json`. In addition to
+the Blender source commit, it records the Linux host dependency submodule,
+Android ARM64 prebuilt dependency submodule, NDK, SDK, and Vulkan-Headers
+commit. The preparation script checks out and verifies each revision before
+any expensive build is attempted.
+
+On a Linux x86_64 machine with the documented prerequisites:
+
+```bash
+scripts/prepare_blender_android_runtime.sh
+```
+
+This prepares the pinned source/dependencies and does not compile Blender.
+Only after the preparation succeeds, run:
+
+```bash
+scripts/prepare_blender_android_runtime.sh --build
+```
+
+Optional `--install --run` flags install and launch the resulting upstream
+Blender candidate on an adb-connected device. This is a runtime validation
+step, not FORGE UI integration. The script deliberately does not claim that
+the APK is FORGE 3D or that the target Redmi device is certified.
+
+The source directory defaults to `.cache/blender-android-source` and build
+outputs to `.cache/blender_build_android`; both are ignored by Git. They can
+be relocated with `FORGE_BLENDER_SOURCE_DIR` and
+`FORGE_BLENDER_BUILD_BASE`. Never point either path at the user's working
+Blender project or at a directory containing irreplaceable files.
