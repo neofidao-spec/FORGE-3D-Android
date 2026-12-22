@@ -22,6 +22,7 @@ BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include <jni.h>
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <exception>
@@ -78,6 +79,15 @@ static void forge_json_append_unicode(std::ostringstream &out, std::uint32_t cp)
   }
 }
 
+static std::string forge_json_float(float value)
+{
+  if (!std::isfinite(value)) {
+    return "null";
+  }
+  std::ostringstream out;
+  out << std::setprecision(7) << value;
+  return out.str();
+}
 static std::string forge_json_escape(const char *text)
 {
   std::ostringstream out;
@@ -183,10 +193,12 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
         << "\",\"type\":" << static_cast<int>(object->type)
         << ",\"selected\":" << ((base->flag & blender::BASE_SELECTED) ? "true" : "false")
         << ",\"active\":" << (object == active_object ? "true" : "false")
-        << ",\"location\":[" << object->loc[0] << ',' << object->loc[1] << ','
-        << object->loc[2] << "],\"rotationEuler\":[" << object->rot[0] << ','
-        << object->rot[1] << ',' << object->rot[2] << "],\"scale\":["
-        << object->scale[0] << ',' << object->scale[1] << ',' << object->scale[2] << "]}";
+        << ",\"location\":[" << forge_json_float(object->loc[0]) << ','
+        << forge_json_float(object->loc[1]) << ',' << forge_json_float(object->loc[2])
+        << "],\"rotationEuler\":[" << forge_json_float(object->rot[0]) << ','
+        << forge_json_float(object->rot[1]) << ',' << forge_json_float(object->rot[2])
+        << "],\"scale\":[" << forge_json_float(object->scale[0]) << ','
+        << forge_json_float(object->scale[1]) << ',' << forge_json_float(object->scale[2]) << "]}";
   }
   out << "]}";
   return out.str();
