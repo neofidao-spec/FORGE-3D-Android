@@ -5,6 +5,7 @@ on:
     paths:
       - "integration/native/**"
       - "integration/protocol/**"
+      - "upstream/**"
       - "scripts/validate_protocol_schema.py"
       - ".github/workflows/native-bridge-tests.yml"
   push:
