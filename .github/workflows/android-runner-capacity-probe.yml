@@ -2,6 +2,11 @@ name: Android build runner capacity probe
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/android-runner-capacity-probe.yml"
 
 permissions:
   contents: read
