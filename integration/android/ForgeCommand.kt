@@ -110,7 +110,7 @@ object ForgeRequestValidator {
     fun validate(request: ForgeRequest<out ForgeCommand>): String? = when {
         request.protocolVersion != 0 -> "UNSUPPORTED_VERSION"
         !canonicalUuid.matches(request.requestId) -> "INVALID_ARGUMENT"
-        request.sequence <= 0L -> "INVALID_ARGUMENT"
+        request.sequence <= 0L || request.sequence > 9_007_199_254_740_991L -> "INVALID_ARGUMENT"
         else -> ForgeCommandValidator.validate(request.command)
     }
 }
