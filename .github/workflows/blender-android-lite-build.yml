@@ -7,6 +7,7 @@ on:
       - "integration/**"
     paths:
       - "scripts/prepare_blender_android_runtime.sh"
+      - "scripts/audit_android_apk.py"
       - "upstream/blender-android.lock.json"
       - ".github/workflows/blender-android-lite-build.yml"
   pull_request:
@@ -106,11 +107,9 @@ jobs:
             echo "sha256=$(sha256sum "$APK" | awk '{print $1}')"
             echo "size_bytes=$(stat -c '%s' "$APK")"
           } | tee build/forge-artifacts/build-manifest.txt
-          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging "$APK" > "$RUNNER_TEMP/apk-badging.txt"
-          sed -n '1,20p' "$RUNNER_TEMP/apk-badging.txt"
-          unzip -Z1 "$APK" | grep -E '^lib/arm64-v8a/.*[.]so$' > "$RUNNER_TEMP/apk-arm64-libraries.txt"
-          test -s "$RUNNER_TEMP/apk-arm64-libraries.txt"
-          sed -n '1,30p' "$RUNNER_TEMP/apk-arm64-libraries.txt"
+          python3 scripts/audit_android_apk.py "$APK" \
+            --aapt "$ANDROID_HOME/build-tools/35.0.1/aapt" \
+            --report build/forge-artifacts/apk-structural-audit.txt
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify "$APK"
 
       - name: Upload Blender runtime candidate
