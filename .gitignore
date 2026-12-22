@@ -1,0 +1,21 @@
+# Local Blender source, LFS objects, dependencies and build output
+/.cache/
+
+# Android / native build output
+/build/
+/.gradle/
+/.idea/
+**/build/
+**/.cxx/
+**/.externalNativeBuild/
+local.properties
+*.apk
+*.aab
+*.so
+*.o
+*.a
+*.class
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
