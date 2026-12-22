@@ -74,6 +74,11 @@ jobs:
           python3 -m py_compile scripts/audit_android_apk.py
           python3 scripts/audit_android_apk.py --help >/dev/null
 
+      - name: Test Android packaging patch regressions
+        run: |
+          python3 -m py_compile scripts/fix_android_python_extension_suffixes.py scripts/patch_blender_android_packaging.py scripts/test_android_packaging_patches.py
+          python3 scripts/test_android_packaging_patches.py
+
       - name: Download pinned Kotlin compiler
         env:
           KOTLIN_VERSION: "2.2.20"
