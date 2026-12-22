@@ -36,6 +36,19 @@ jobs:
           git lfs version
           patchelf --version
           pkg-config --version
+          # Blender's pinned env.sh expects $HOME/android-sdk on Linux.
+          # Reuse the runner SDK installation, then install the exact pinned NDK.
+          if [[ ! -e "$HOME/android-sdk" ]]; then
+            ln -s "$ANDROID_SDK_ROOT" "$HOME/android-sdk"
+          fi
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$HOME/android-sdk" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$HOME/android-sdk" \
+            "ndk;30.0.14904198-beta1" \
+            "platforms;android-35" \
+            "build-tools;35.0.1"
+          test -x "$HOME/android-sdk/ndk/30.0.14904198-beta1/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
 
       - name: Record runner capacity before build
         run: |
