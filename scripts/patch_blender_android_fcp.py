@@ -323,14 +323,14 @@ JAVA_DESTROY = r'''  @Override
   }
 
 '''
-def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str) -> None:
+def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str, *, replace: bool = False) -> None:
     source = path.read_text(encoding="utf-8")
     if insertion.strip() in source:
         return
     occurrences = source.count(anchor)
     if occurrences != 1:
         raise SystemExit(f"{label}: expected one anchor, found {occurrences}")
-    updated = source.replace(anchor, insertion + anchor, 1)
+    updated = source.replace(anchor, insertion if replace else insertion + anchor, 1)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
         tmp.write(updated)
         temporary = pathlib.Path(tmp.name)
@@ -367,7 +367,7 @@ def main() -> int:
                  "Blender main-loop drain")
     replace_once(cpp, '      if (app->destroyRequested) {\n        return;\n      }\n',
                  '      if (app->destroyRequested) {\n        forge_shutdown_queue();\n        return;\n      }\n',
-                 "early shutdown")
+                 "early shutdown", replace=True)
     cpp_text = cpp.read_text(encoding="utf-8")
     tail = '    if (g_context) {\n      blender::WM_main_loop_body(g_context);\n    }\n  }\n}\n'
     if '    forge_shutdown_queue();\n  }\n}\n' not in cpp_text:
