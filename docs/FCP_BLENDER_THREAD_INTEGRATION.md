@@ -135,6 +135,10 @@ pinned Android source during the reproducible build. The patch:
 - Retries startup enqueue while Blender is initializing and stops Android
   polling after a bounded interval.
 - Marks pending requests as cancelled during Activity shutdown.
+- On creation of a fresh Blender runtime session, clears terminal results and
+  outstanding reservations left by the destroyed runtime. Result dequeue and
+  reservation release use the same queue-then-results lock order, preventing a
+  stale Activity poll from decrementing a new session's reservation.
 
 The Java-side probe currently writes the returned snapshot to Android logcat
 with the `[FORGE-FCP]` tag. It is deliberately a diagnostic probe, not the
