@@ -173,7 +173,7 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
     if (object == nullptr) {
       continue;
     }
-    BKE_lib_libblock_session_uid_ensure(&object->id);
+    blender::BKE_lib_libblock_session_uid_ensure(&object->id);
     if (!first) {
       out << ',';
     }
@@ -203,7 +203,7 @@ static void forge_drain_commands(blender::bContext *context)
     return;
   }
 
-  queue->drain(4, [](forge::bridge::Request request) {
+  queue->drain(4, [context](forge::bridge::Request request) {
     try {
       if (std::holds_alternative<forge::bridge::RequestSceneSnapshot>(request.command)) {
         forge_publish_result(forge_snapshot_json(request.request_id, context));
