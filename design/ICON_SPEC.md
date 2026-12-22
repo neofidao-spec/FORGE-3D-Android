@@ -21,3 +21,12 @@ An icon is accepted only if:
 3. its meaning is clear with a text label;
 4. it uses the same stroke geometry as the rest of the family;
 5. it has a valid accessible label in the app.
+
+
+## First authored assets
+- Brand: [FORGE mark](brand/forge-mark.svg)
+- Tools: [Select](icons/select.svg), [Move](icons/move.svg), [Rotate](icons/rotate.svg), [Scale](icons/scale.svg), [Add](icons/add.svg)
+- Navigation/context: [Layers](icons/layers.svg), [Properties](icons/properties.svg)
+- History: [Undo](icons/undo.svg), [Redo](icons/redo.svg)
+
+These are original SVG source assets authored for this project. They are not downloaded icon-pack files. Each file is maintained separately so individual geometry can be reviewed and refined in code review.
