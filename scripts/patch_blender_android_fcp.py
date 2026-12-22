@@ -226,7 +226,13 @@ static void forge_shutdown_queue()
   std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
   if (g_forge_queue) {
     g_forge_queue->begin_shutdown();
-    g_forge_queue->cancel_pending(); /* Owner thread: explicitly cancel remaining work. */
+    /* Every accepted request gets a terminal result, even during Activity teardown. */
+    g_forge_queue->drain(128, [](forge::bridge::Request request) {
+      forge_publish_result(
+          "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+          "\",\"status\":\"CANCELLED\",\"error\":\"APP_SHUTDOWN\"}");
+    });
+    g_forge_queue->cancel_pending();
     g_forge_queue.reset();
   }
 }
