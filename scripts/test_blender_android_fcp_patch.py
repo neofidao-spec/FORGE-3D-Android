@@ -78,6 +78,11 @@ def main() -> int:
         assert "g_forge_outstanding >= kForgeMaxOutstanding" in bridge_text
         assert "++g_forge_outstanding" in bridge_text
         assert "--g_forge_outstanding" in bridge_text
+        assert "g_forge_results.clear();" in bridge_text
+        assert "g_forge_snapshot_revision = 0;" in bridge_text
+        assert "std::lock_guard<std::mutex> queue_lock(g_forge_queue_mutex);" in bridge_text
+        assert "std::lock_guard<std::mutex> results_lock(g_forge_results_mutex);" in bridge_text
+        assert bridge_text.index("queue_lock(g_forge_queue_mutex)") < bridge_text.index("results_lock(g_forge_results_mutex)")
         assert "kMaxResults = 16" not in bridge_text
         assert "g_forge_results.size() == kMaxResults" not in bridge_text
         assert "forge_json_float(object->loc[0])" in bridge_text
