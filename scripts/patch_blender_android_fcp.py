@@ -132,8 +132,8 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
            "\",\"status\":\"FAILED\",\"error\":\"CONTEXT_UNAVAILABLE\"}";
   }
 
-  ViewLayer *view_layer = CTX_data_view_layer(context);
-  Scene *scene = CTX_data_scene(context);
+  blender::ViewLayer *view_layer = blender::CTX_data_view_layer(context);
+  blender::Scene *scene = blender::CTX_data_scene(context);
   if (view_layer == nullptr || scene == nullptr) {
     return "{\"protocolVersion\":0,\"requestId\":\"" + request_id +
            "\",\"status\":\"FAILED\",\"error\":\"SCENE_UNAVAILABLE\"}";
@@ -143,10 +143,10 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
   const auto bases = view_layer->object_bases_array();
   const std::size_t total = bases.size();
   const std::size_t count = std::min(total, kMaxObjects);
-  Base *active_base = view_layer->basact;
-  Object *active_object = active_base ? active_base->object : nullptr;
+  blender::Base *active_base = view_layer->basact;
+  blender::Object *active_object = active_base ? active_base->object : nullptr;
   if (active_object != nullptr) {
-    BKE_lib_libblock_session_uid_ensure(&active_object->id);
+    blender::BKE_lib_libblock_session_uid_ensure(&active_object->id);
   }
 
   const std::uint64_t revision = ++g_forge_snapshot_revision;
@@ -168,8 +168,8 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
   out << ",\"objects\":[";
   bool first = true;
   for (std::size_t i = 0; i < count; ++i) {
-    Base *base = bases[i];
-    Object *object = base ? base->object : nullptr;
+    blender::Base *base = bases[i];
+    blender::Object *object = base ? base->object : nullptr;
     if (object == nullptr) {
       continue;
     }
@@ -181,7 +181,7 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
     out << "{\"id\":\"ob:" << object->id.session_uid
         << "\",\"name\":\"" << forge_json_escape(object->id.name + 2)
         << "\",\"type\":" << static_cast<int>(object->type)
-        << ",\"selected\":" << ((base->flag & BASE_SELECTED) ? "true" : "false")
+        << ",\"selected\":" << ((base->flag & blender::BASE_SELECTED) ? "true" : "false")
         << ",\"active\":" << (object == active_object ? "true" : "false")
         << ",\"location\":[" << object->loc[0] << ',' << object->loc[1] << ','
         << object->loc[2] << "],\"rotationEuler\":[" << object->rot[0] << ','
