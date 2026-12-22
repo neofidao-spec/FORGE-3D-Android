@@ -11,6 +11,10 @@ PATCHER = ROOT / "scripts/patch_blender_android_fcp.py"
 
 CPP = '''#include "GHOST_ISystem.hh"
 #include "GHOST_SystemAndroid.hh"
+namespace blender {
+struct bContext;
+void WM_main_loop_body(bContext *C);
+}
 extern "C" void android_main(struct android_app *app)
 {
       if (app->destroyRequested) {
@@ -22,6 +26,11 @@ extern "C" void android_main(struct android_app *app)
     }
   }
 }
+'''
+CMAKE = '''elseif(ANDROID)
+  list(APPEND SRC
+    creator_android.cc
+  )
 '''
 JAVA = '''package org.blender.blender;
 import android.os.Bundle;
@@ -39,10 +48,13 @@ def fixture(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     source = root / "upstream"
     cpp = source / "intern/ghost/intern/GHOST_AndroidMain.cc"
     java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
+    creator = source / "source/creator"
     cpp.parent.mkdir(parents=True)
     java.parent.mkdir(parents=True)
+    creator.mkdir(parents=True)
     cpp.write_text(CPP, encoding="utf-8")
     java.write_text(JAVA, encoding="utf-8")
+    (creator / "CMakeLists.txt").write_text(CMAKE, encoding="utf-8")
     return source, cpp
 
 def run(source: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -55,8 +67,13 @@ def main() -> int:
         first = run(source)
         assert first.returncode == 0, first.stderr
         patched = cpp.read_text(encoding="utf-8")
-        assert "forge_drain_commands();" in patched
-        assert "forge_shutdown_queue();" in patched
+        assert "blender::FORGE_android_bridge_drain(g_context);" in patched
+        assert "blender::FORGE_android_bridge_shutdown();" in patched
+        bridge = source / "source/creator/forge_android_bridge.cc"
+        assert bridge.is_file()
+        assert "forge_snapshot_json" in bridge.read_text(encoding="utf-8")
+        cmake = (source / "source/creator/CMakeLists.txt").read_text(encoding="utf-8")
+        assert "forge_android_bridge.cc" in cmake
         java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
         assert "nativePollSceneSnapshot();" in java.read_text(encoding="utf-8")
         second = run(source)
