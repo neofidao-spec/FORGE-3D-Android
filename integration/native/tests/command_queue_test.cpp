@@ -82,7 +82,7 @@ int main()
   assert(bounded_ids.enqueue(Request{id(12), 4, Undo{}}) ==
          EnqueueStatus::DuplicateRequestId);
   assert(bounded_ids.enqueue(Request{id(10), 4, Undo{}}) == EnqueueStatus::Accepted);
-  assert(bounded_ids.enqueue(Request{"replay", 3, Undo{}}) ==
+  assert(bounded_ids.enqueue(Request{id(13), 3, Undo{}}) ==
          EnqueueStatus::NonIncreasingSequence);
   return 0;
 }
