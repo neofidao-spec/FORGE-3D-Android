@@ -112,3 +112,44 @@ A plain cache copy is not sufficient to claim .blend fidelity.
 - Declaring .blend compatibility from a successful APK build.
 - Claiming Redmi Note 13 compatibility before installing and exercising the
   candidate on the exact device variant.
+
+
+## First implementation slice — read-only scene snapshot
+
+Implementation status (2026-12-22): the repository now contains
+`scripts/patch_blender_android_fcp.py`, which applies a narrow patch to the
+pinned Android source during the reproducible build. The patch:
+
+- Copies the tested bounded `ForgeCommandQueue.hpp` into the GHOST Android
+  source directory.
+- Constructs the queue on the Android/Blender loop thread after
+  `g_context` is available.
+- Exposes two JNI methods on `BlenderActivity`: enqueue a typed
+  `RequestSceneSnapshot`, and poll for its terminal JSON result.
+- Drains at most four commands before each `WM_main_loop_body` call.
+- Reads the active `Scene` and `ViewLayer` only on the Blender owner thread.
+- Returns at most 500 objects with session-scoped opaque IDs, names, type,
+  selected/active state, location, Euler rotation (radians), and scale.
+- Escapes UTF-8 object names into ASCII JSON before returning through JNI.
+- Retries startup enqueue while Blender is initializing and stops Android
+  polling after a bounded interval.
+- Marks pending requests as cancelled during Activity shutdown.
+
+The Java-side probe currently writes the returned snapshot to Android logcat
+with the `[FORGE-FCP]` tag. It is deliberately a diagnostic probe, not the
+final workspace UI. No overlay or Vulkan touch-routing assumption is made.
+
+### Remaining acceptance gates for this slice
+
+- The next pinned Android build must compile this patched C++ and Java source.
+- The APK must be inspected to confirm the patch is in the built binary.
+- The diagnostic log must show a real default-scene snapshot from a running
+  Android process.
+- Repeated pause/resume, window loss/recreation, and shutdown must not race
+  queue lifetime.
+- Object IDs are valid only within the current Blender session; they must not
+  be persisted across project reloads.
+
+Only `RequestSceneSnapshot` is currently accepted from Android. Selection,
+transform, undo/redo, save/open, SAF integration, the custom mobile workspace,
+and target-device performance remain unimplemented.
