@@ -164,6 +164,10 @@ fi
 # exact NDK before invoking Blender's canonical build wrapper.
 (
   set -Eeuo pipefail
+  # Match build_apk.sh exactly: it clears SDK/NDK overrides before sourcing
+  # env.sh, so validate the same resolved toolchain rather than a custom path
+  # that the canonical build entry point would later ignore.
+  unset ANDROID_HOME ANDROID_NDK_ROOT ANDROID_NDK_HOME
   source "$SOURCE_DIR/build_files/android/env.sh" >/dev/null
   [[ "$ANDROID_NDK_VERSION" == "$NDK_VERSION" ]] || {
     echo "NDK mismatch: $ANDROID_NDK_VERSION != $NDK_VERSION" >&2; exit 1;
