@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="393" height="852" viewBox="0 0 393 852">
+<defs>
+  <pattern id="minor" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#263036" stroke-width=".7"/></pattern>
+  <linearGradient id="objectFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D98252" stop-opacity=".18"/><stop offset="1" stop-color="#D98252" stop-opacity=".035"/></linearGradient>
+</defs>
+<rect width="393" height="852" fill="#101316"/>
+<rect y="0" width="393" height="24" fill="#101316"/>
+<text x="22" y="16" fill="#F1F3F2" font-family="Roboto,Arial,sans-serif" font-size="11" font-weight="600">9:41</text>
+<g fill="#A5AFB3" stroke="#A5AFB3" stroke-width="1.2"><path d="M325 12h10M327 9v3M330 7v5M333 5v7" fill="none"/><path d="M343 8q7-7 14 0M346 11q4-4 8 0" fill="none"/><rect x="365" y="6" width="17" height="10" rx="2" fill="none"/><rect x="382" y="9" width="2" height="4" rx="1" stroke="none"/></g>
+<rect y="24" width="393" height="58" fill="#171C20"/>
+<path d="M0 81.5H393" stroke="#303A40"/>
+<path d="M20 53 28 45 36 53M28 45V62" stroke="#F1F3F2" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="50" y="49" fill="#F1F3F2" font-family="Roboto,Arial,sans-serif" font-size="14" font-weight="600">Untitled scene</text>
+<text x="50" y="66" fill="#748187" font-family="Roboto,Arial,sans-serif" font-size="10">Saved just now</text>
+<g transform="translate(306 41)" stroke="#A5AFB3" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2h14l4 4v17H2z"/><path d="M6 2v7h10V2M6 23v-8h10v8"/></g>
+<g transform="translate(354 42)" fill="#A5AFB3"><circle cx="4" cy="4" r="1.6"/><circle cx="4" cy="11" r="1.6"/><circle cx="4" cy="18" r="1.6"/></g>
+<rect x="0" y="82" width="393" height="586" fill="#101316"/>
+<rect x="0" y="82" width="393" height="586" fill="url(#minor)" opacity=".42"/>
+<g transform="translate(18 101)">
+  <rect width="112" height="28" rx="8" fill="#20272C" stroke="#303A40"/>
+  <circle cx="13" cy="14" r="4" fill="#D98252"/>
+  <text x="24" y="18" fill="#F1F3F2" font-family="Roboto,Arial,sans-serif" font-size="11" font-weight="500">Cube selected</text>
+</g>
+<g transform="translate(330 105)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M16 2 27 8 16 14 5 8Z" fill="#D98252" fill-opacity=".25" stroke="#D98252"/>
+  <path d="M5 8v12l11 6V14M27 8v12l-11 6" fill="none" stroke="#A5AFB3"/>
+  <text x="16" y="38" text-anchor="middle" stroke="none" fill="#748187" font-family="Roboto,Arial,sans-serif" font-size="8">WORLD</text>
+</g>
+<!-- perspective work grid -->
+<g stroke="#293238" stroke-width=".8" opacity=".7">
+  <path d="M196 335 12 650M196 335 54 668M196 335 98 668M196 335 142 668M196 335 250 668M196 335 294 668M196 335 338 668M196 335 382 650"/>
+  <path d="M25 630H368M49 594H344M73 558H320M97 522H296M121 486H272M145 450H248M169 414H224M0 668H393"/>
+</g>
+<path d="M196 334V650" stroke="#D96B66" stroke-width="1" opacity=".55"/>
+<path d="M20 530H373" stroke="#65B88A" stroke-width="1" opacity=".55"/>
+<!-- selected cube -->
+<g stroke="#D98252" stroke-width="1.8" stroke-linejoin="round">
+  <path d="M196 252 262 290 196 328 130 290Z" fill="url(#objectFill)"/>
+  <path d="M130 290V368L196 407V328Z" fill="#D98252" fill-opacity=".09"/>
+  <path d="M262 290V368L196 407V328Z" fill="#D98252" fill-opacity=".15"/>
+  <path d="M196 252V328M130 290 196 330 262 290" fill="none" opacity=".65"/>
+</g>
+<g fill="#F1F3F2" stroke="#D98252" stroke-width="1.5">
+  <circle cx="196" cy="252" r="3.4"/><circle cx="262" cy="290" r="3.4"/><circle cx="196" cy="328" r="3.4"/><circle cx="130" cy="290" r="3.4"/><circle cx="130" cy="368" r="3.4"/><circle cx="196" cy="407" r="3.4"/><circle cx="262" cy="368" r="3.4"/>
+</g>
+<!-- gizmo -->
+<g transform="translate(196 328)" stroke-linecap="round" stroke-width="2">
+  <path d="M0 0V-64" stroke="#D96B66"/><path d="m-4 -58 4 -7 4 7" stroke="#D96B66" fill="none"/>
+  <path d="M0 0H67" stroke="#65B88A"/><path d="m61 -4 7 4-7 4" stroke="#65B88A" fill="none"/>
+  <path d="M0 0 42 34" stroke="#6C9DE0"/><path d="m34 33 9 2-2-9" stroke="#6C9DE0" fill="none"/>
+</g>
+<!-- axis labels -->
+<g font-family="Roboto,Arial,sans-serif" font-size="9" font-weight="600"><text x="190" y="257" fill="#D96B66">Z</text><text x="268" y="331" fill="#65B88A">X</text><text x="241" y="371" fill="#6C9DE0">Y</text></g>
+<!-- transform sheet -->
+<rect x="12" y="532" width="369" height="126" rx="16" fill="#20272C" stroke="#303A40"/>
+<path d="M174 542h45" stroke="#748187" stroke-width="3" stroke-linecap="round"/>
+<text x="28" y="567" fill="#F1F3F2" font-family="Roboto,Arial,sans-serif" font-size="13" font-weight="600">Transform</text>
+<text x="365" y="567" text-anchor="end" fill="#A5AFB3" font-family="Roboto,Arial,sans-serif" font-size="10">OBJECT</text>
+<g font-family="Roboto,Arial,sans-serif">
+  <text x="28" y="593" fill="#A5AFB3" font-size="10">X</text><text x="28" y="632" fill="#A5AFB3" font-size="10">Y</text><text x="205" y="593" fill="#A5AFB3" font-size="10">Z</text>
+  <rect x="48" y="578" width="130" height="26" rx="7" fill="#171C20" stroke="#3A454B"/><text x="60" y="595" fill="#F1F3F2" font-size="11">0.000</text>
+  <rect x="48" y="615" width="130" height="26" rx="7" fill="#171C20" stroke="#3A454B"/><text x="60" y="632" fill="#F1F3F2" font-size="11">0.000</text>
+  <rect x="225" y="578" width="140" height="26" rx="7" fill="#171C20" stroke="#3A454B"/><text x="237" y="595" fill="#F1F3F2" font-size="11">0.000</text>
+</g>
+<rect y="668" width="393" height="184" fill="#171C20"/>
+<path d="M0 668H393" stroke="#303A40"/>
+<!-- undo redo row -->
+<g transform="translate(20 684)" fill="none" stroke="#A5AFB3" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="m9 2-6 5 6 5M3 7h10a5 5 0 0 1 0 10h-2"/>
+  <path d="m31 2 6 5-6 5M37 7H27a5 5 0 0 0 0 10h2"/>
+</g>
+<text x="60" y="696" fill="#748187" font-family="Roboto,Arial,sans-serif" font-size="10">Undo</text>
+<text x="99" y="696" fill="#748187" font-family="Roboto,Arial,sans-serif" font-size="10">Redo</text>
+<text x="365" y="696" text-anchor="end" fill="#A5AFB3" font-family="Roboto,Arial,sans-serif" font-size="10">Object mode</text>
+<!-- tool dock -->
+<g font-family="Roboto,Arial,sans-serif" text-anchor="middle">
+  <g transform="translate(16 710)">
+    <rect width="64" height="62" rx="12" fill="#293238" stroke="#D98252"/>
+    <path d="M22 10 43 26l-9 1 5 10-4 2-5-10-7 6z" fill="none" stroke="#D98252" stroke-width="1.8" stroke-linejoin="round"/>
+    <text x="32" y="53" fill="#F1F3F2" font-size="10" font-weight="600">Select</text>
+  </g>
+  <g transform="translate(91 710)" fill="none" stroke="#A5AFB3" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <rect width="64" height="62" rx="12" fill="#20272C" stroke="#303A40"/>
+    <path d="M32 11v26M19 24h26M28 15l4-4 4 4M28 33l4 4 4-4M23 20l-4 4 4 4M41 20l4 4-4 4"/>
+    <text x="32" y="53" fill="#A5AFB3" stroke="none" font-size="10">Move</text>
+  </g>
+  <g transform="translate(166 710)" fill="none" stroke="#A5AFB3" stroke-width="1.7" stroke-linecap="round">
+    <rect width="64" height="62" rx="12" fill="#20272C" stroke="#303A40"/>
+    <path d="M43 24a13 13 0 0 0-23-7M20 17v-7M20 10h7M21 31a13 13 0 0 0 23 7M44 38v-7M44 31h-7"/>
+    <text x="32" y="53" fill="#A5AFB3" stroke="none" font-size="10">Rotate</text>
+  </g>
+  <g transform="translate(241 710)" fill="none" stroke="#A5AFB3" stroke-width="1.7" stroke-linecap="round">
+    <rect width="64" height="62" rx="12" fill="#20272C" stroke="#303A40"/>
+    <path d="M25 11H17v8M39 11h8v8M17 33v8h8M47 33v8h-8M17 11l11 11M47 11 36 22M17 41l11-11M47 41 36 30"/>
+    <text x="32" y="53" fill="#A5AFB3" stroke="none" font-size="10">Scale</text>
+  </g>
+  <g transform="translate(316 710)" fill="none" stroke="#A5AFB3" stroke-width="1.7" stroke-linecap="round">
+    <rect width="61" height="62" rx="12" fill="#20272C" stroke="#303A40"/>
+    <circle cx="30.5" cy="23" r="11"/><path d="M30.5 17v12M24.5 23h12"/>
+    <text x="30.5" y="53" fill="#A5AFB3" stroke="none" font-size="10">Add</text>
+  </g>
+</g>
+<rect y="817" width="393" height="35" fill="#171C20"/>
+<rect x="145" y="831" width="103" height="4" rx="2" fill="#F1F3F2" opacity=".75"/>
+</svg>
