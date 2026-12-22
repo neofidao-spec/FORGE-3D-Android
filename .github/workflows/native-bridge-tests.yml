@@ -6,7 +6,7 @@ on:
       - "integration/native/**"
       - "integration/protocol/**"
       - "upstream/**"
-      - "scripts/validate_protocol_schema.py"
+      - "scripts/**"
       - ".github/workflows/native-bridge-tests.yml"
   push:
     branches:
@@ -16,7 +16,7 @@ on:
       - "integration/native/**"
       - "integration/protocol/**"
       - "upstream/**"
-      - "scripts/validate_protocol_schema.py"
+      - "scripts/**"
       - ".github/workflows/native-bridge-tests.yml"
   workflow_dispatch:
 
@@ -63,3 +63,6 @@ jobs:
 
       - name: Validate JSON and protocol invariants
         run: python3 scripts/validate_protocol_schema.py
+
+      - name: Check runtime preparation script syntax
+        run: bash -n scripts/prepare_blender_android_runtime.sh
