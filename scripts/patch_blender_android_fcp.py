@@ -127,15 +127,15 @@ static std::string forge_json_escape(const char *text)
 static std::string forge_snapshot_json(const std::string &request_id, bContext *context)
 {
   if (context == nullptr) {
-    return "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request_id +
-           "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"CONTEXT_UNAVAILABLE\\"}";
+    return "{\"protocolVersion\":0,\"requestId\":\"" + request_id +
+           "\",\"status\":\"FAILED\",\"error\":\"CONTEXT_UNAVAILABLE\"}";
   }
 
   ViewLayer *view_layer = CTX_data_view_layer(context);
   Scene *scene = CTX_data_scene(context);
   if (view_layer == nullptr || scene == nullptr) {
-    return "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request_id +
-           "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"SCENE_UNAVAILABLE\\"}";
+    return "{\"protocolVersion\":0,\"requestId\":\"" + request_id +
+           "\",\"status\":\"FAILED\",\"error\":\"SCENE_UNAVAILABLE\"}";
   }
 
   constexpr std::size_t kMaxObjects = 500;
@@ -151,20 +151,20 @@ static std::string forge_snapshot_json(const std::string &request_id, bContext *
   const std::uint64_t revision = ++g_forge_snapshot_revision;
   std::ostringstream out;
   out << std::setprecision(7);
-  out << "{\\"protocolVersion\\":0,\\"status\\":\\"SUCCEEDED\\",\\"requestId\\":\\""
-      << request_id << "\\",\\"snapshotRevision\\":" << revision
-      << ",\\"scene\\":\\"" << forge_json_escape(scene->id.name + 2) << "\\""
-      << ",\\"totalObjectCount\\":" << total
-      << ",\\"objectCount\\":" << count
-      << ",\\"truncated\\":" << (total > count ? "true" : "false")
-      << ",\\"activeObjectId\\":";
+  out << "{\"protocolVersion\":0,\"status\":\"SUCCEEDED\",\"requestId\":\""
+      << request_id << "\",\"snapshotRevision\":" << revision
+      << ",\"scene\":\"" << forge_json_escape(scene->id.name + 2) << "\""
+      << ",\"totalObjectCount\":" << total
+      << ",\"objectCount\":" << count
+      << ",\"truncated\":" << (total > count ? "true" : "false")
+      << ",\"activeObjectId\":";
   if (active_object != nullptr) {
-    out << "\\"ob:" << active_object->id.session_uid << "\\"";
+    out << "\"ob:" << active_object->id.session_uid << "\"";
   }
   else {
     out << "null";
   }
-  out << ",\\"objects\\":[";
+  out << ",\"objects\":[";
   bool first = true;
   for (std::size_t i = 0; i < count; ++i) {
     Base *base = bases[i];
@@ -177,14 +177,14 @@ static std::string forge_snapshot_json(const std::string &request_id, bContext *
       out << ',';
     }
     first = false;
-    out << "{\\"id\\":\\"ob:" << object->id.session_uid
-        << "\\",\\"name\\":\\"" << forge_json_escape(object->id.name + 2)
-        << "\\",\\"type\\":" << static_cast<int>(object->type)
-        << ",\\"selected\\":" << ((base->flag & BASE_SELECTED) ? "true" : "false")
-        << ",\\"active\\":" << (object == active_object ? "true" : "false")
-        << ",\\"location\\":[" << object->loc[0] << ',' << object->loc[1] << ','
-        << object->loc[2] << "],\\"rotationEuler\\":[" << object->rot[0] << ','
-        << object->rot[1] << ',' << object->rot[2] << "],\\"scale\\":["
+    out << "{\"id\":\"ob:" << object->id.session_uid
+        << "\",\"name\":\"" << forge_json_escape(object->id.name + 2)
+        << "\",\"type\":" << static_cast<int>(object->type)
+        << ",\"selected\":" << ((base->flag & BASE_SELECTED) ? "true" : "false")
+        << ",\"active\":" << (object == active_object ? "true" : "false")
+        << ",\"location\":[" << object->loc[0] << ',' << object->loc[1] << ','
+        << object->loc[2] << "],\"rotationEuler\":[" << object->rot[0] << ','
+        << object->rot[1] << ',' << object->rot[2] << "],\"scale\":["
         << object->scale[0] << ',' << object->scale[1] << ',' << object->scale[2] << "]}";
   }
   out << "]}";
@@ -209,14 +209,14 @@ static void forge_drain_commands()
       }
       else {
         forge_publish_result(
-            "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
-            "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"COMMAND_NOT_IMPLEMENTED\\"}");
+            "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+            "\",\"status\":\"FAILED\",\"error\":\"COMMAND_NOT_IMPLEMENTED\"}");
       }
     }
     catch (const std::exception &) {
       forge_publish_result(
-          "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
-          "\\",\\"status\\":\\"FAILED\\",\\"error\\":\\"INTERNAL_ERROR\\"}");
+          "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+          "\",\"status\":\"FAILED\",\"error\":\"INTERNAL_ERROR\"}");
     }
   });
 }
