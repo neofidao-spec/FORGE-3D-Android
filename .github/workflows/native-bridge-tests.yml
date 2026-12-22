@@ -85,6 +85,10 @@ jobs:
         run: |
           "${RUNNER_TEMP}/kotlin/kotlinc/bin/kotlinc" \
             integration/android/ForgeCommand.kt \
+            integration/android/ForgeCommandContractTest.kt \
             -jvm-target 17 \
             -Werror \
             -d "${RUNNER_TEMP}/forge-kotlin-classes"
+          "${RUNNER_TEMP}/kotlin/kotlinc/bin/kotlin" \
+            -classpath "${RUNNER_TEMP}/forge-kotlin-classes" \
+            app.forge3d.bridge.ForgeCommandContractTestKt
