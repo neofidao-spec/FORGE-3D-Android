@@ -1,0 +1,66 @@
+name: Android build runner capacity probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-runner-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Measure free GitHub Linux runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Measure runner resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/runner-probe
+          {
+            echo "# GitHub Actions runner capacity"
+            echo
+            echo "- Date (UTC): $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            echo "- Runner: ${RUNNER_NAME:-unknown}"
+            echo "- OS: $(. /etc/os-release && echo "$PRETTY_NAME")"
+            echo "- Architecture: $(uname -m)"
+            echo "- CPU cores: $(nproc)"
+            echo
+            echo "## Memory"
+            free -h
+            echo
+            echo "## Disk"
+            df -h /
+            echo
+            echo "## Toolchain already present"
+            for tool in cmake ninja gcc g++ clang java python3 git curl; do
+              if command -v "$tool" >/dev/null 2>&1; then
+                printf '%s: %s\n' "$tool" "$(command -v "$tool")"
+              else
+                printf '%s: not installed\n' "$tool"
+              fi
+            done
+            echo
+            echo "## Android environment"
+            printf 'ANDROID_HOME=%s\n' "${ANDROID_HOME:-unset}"
+            printf 'ANDROID_SDK_ROOT=%s\n' "${ANDROID_SDK_ROOT:-unset}"
+            printf 'JAVA_HOME=%s\n' "${JAVA_HOME:-unset}"
+            echo
+            echo "## Disk capacity in bytes"
+            df -B1 --output=size,avail / | tail -n 1
+          } | tee build/runner-probe/report.txt
+
+      - name: Upload runner report
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-runner-capacity-report
+          path: build/runner-probe/report.txt
+          if-no-files-found: error
+          retention-days: 7
