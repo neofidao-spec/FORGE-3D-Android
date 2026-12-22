@@ -49,3 +49,13 @@ Xiaomi's official specification for the Redmi Note 13 Pro 4G lists Helio G99-Ult
 
 ### Decision
 **Do not start a large native app implementation yet.** First inspect the community source and its build instructions, pin a candidate revision, produce a reproducible APK, and test it on the Redmi Note 13 Pro 4G. If the candidate cannot be built or its architecture prevents a clean custom mobile experience, reassess before investing in a wrapper or UI shell. No device compatibility claim is approved at this stage.
+
+
+### Build-system risks found in the candidate source
+Inspection of the published Android build guide reveals several constraints that must shape our CI plan:
+- The GitHub repository is a mirror and the guide warns that LFS/submodule content must be fetched from projects.blender.org; it describes an interactive empty-credential workaround for public LFS content. This must be proven in a non-interactive clean runner before we promise CI reproducibility.
+- The Android build depends on a precompiled ARM64 dependency submodule, a specific NDK 30 beta revision, CMake 3.26+, and GCC 14+/Clang 17+ host tools. A mismatched NDK can produce an APK that installs but fails at native library loading.
+- The documented full configuration is very large; the lite configuration still includes modeling, sculpting, animation, EEVEE, Workbench, Python, and add-ons. We must evaluate lite first for the phone target and must not assume it is a small build.
+- The upstream build guide describes a native BlenderActivity/NativeActivity and a full Blender runtime payload. This is not yet a custom FORGE UI architecture. We need a deliberate integration design that preserves Blender data/file handling while replacing or adapting the phone-facing experience; a WebView wrapper or merely renaming the APK is not acceptable.
+
+Reference: https://github.com/simfeo/blender/blob/android/build_files/android/BUILDING.md (reviewed 2026-12-22).
