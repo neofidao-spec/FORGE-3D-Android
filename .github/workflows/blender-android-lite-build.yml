@@ -8,6 +8,9 @@ on:
     paths:
       - "scripts/prepare_blender_android_runtime.sh"
       - "scripts/audit_android_apk.py"
+      - "scripts/fix_android_python_extension_suffixes.py"
+      - "scripts/patch_blender_android_packaging.py"
+      - "scripts/test_android_packaging_patches.py"
       - "upstream/blender-android.lock.json"
       - ".github/workflows/blender-android-lite-build.yml"
   pull_request:
@@ -15,6 +18,10 @@ on:
       - main
     paths:
       - "scripts/prepare_blender_android_runtime.sh"
+      - "scripts/audit_android_apk.py"
+      - "scripts/fix_android_python_extension_suffixes.py"
+      - "scripts/patch_blender_android_packaging.py"
+      - "scripts/test_android_packaging_patches.py"
       - "upstream/blender-android.lock.json"
       - ".github/workflows/blender-android-lite-build.yml"
 
