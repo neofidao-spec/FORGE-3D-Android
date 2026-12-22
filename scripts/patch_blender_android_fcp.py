@@ -23,6 +23,7 @@ CPP_INCLUDES = r'''#include "BKE_context.hh"
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <exception>
 #include <iomanip>
 #include <memory>
 #include <mutex>
@@ -359,7 +360,7 @@ def main() -> int:
     replace_once(cpp, '#include "GHOST_SystemAndroid.hh"\n',
                  CPP_INCLUDES, "C++ includes")
     replace_once(cpp, 'extern "C" void android_main(struct android_app *app)\n{\n',
-                 CPP_BRIDGE + '\nextern "C" void android_main(struct android_app *app)\n{\n',
+                 CPP_BRIDGE + '\n',
                  "C++ bridge insertion")
     replace_once(cpp, '      blender::WM_main_loop_body(g_context);\n',
                  '      forge_ensure_queue();\n      forge_drain_commands();\n',
@@ -367,14 +368,13 @@ def main() -> int:
     replace_once(cpp, '      if (app->destroyRequested) {\n        return;\n      }\n',
                  '      if (app->destroyRequested) {\n        forge_shutdown_queue();\n        return;\n      }\n',
                  "early shutdown")
-    replace_once(cpp, '  }\n}\n', '', "main-loop tail") if False else None
     cpp_text = cpp.read_text(encoding="utf-8")
     tail = '    if (g_context) {\n      blender::WM_main_loop_body(g_context);\n    }\n  }\n}\n'
     if '    forge_shutdown_queue();\n  }\n}\n' not in cpp_text:
         if cpp_text.count(tail) != 1:
             raise SystemExit("C++ main-loop tail: expected exactly one shutdown anchor")
-        cpp.write_text(cpp_text.replace(tail, tail[:-4] + '  forge_shutdown_queue();\n}\n', 1),
-                       encoding="utf-8")
+        patched_tail = tail.replace('  }\n}\n', '  }\n  forge_shutdown_queue();\n}\n', 1)
+        cpp.write_text(cpp_text.replace(tail, patched_tail, 1), encoding="utf-8")
 
     replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
@@ -384,7 +384,7 @@ def main() -> int:
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
                  "Java diagnostic fields")
     replace_once(java, JAVA_START,
-                 JAVA_START + '    forgeHandler.postDelayed(forgeRequestSnapshot, 1500);\n',
+                 '    forgeHandler.postDelayed(forgeRequestSnapshot, 1500);\n',
                  "Java startup request")
     replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
                  JAVA_DESTROY, "Java lifecycle cleanup")
