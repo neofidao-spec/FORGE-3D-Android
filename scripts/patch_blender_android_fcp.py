@@ -245,6 +245,10 @@ Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*e
   if (!g_forge_queue) {
     return 0; /* Blender startup has not published its context yet. */
   }
+  /* UUID v4 has 48 bits available here; refuse rather than truncate/collide. */
+  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) {
+    return -7;
+  }
   const std::uint64_t sequence = ++g_forge_sequence;
   char request_id[37];
   std::snprintf(request_id,
