@@ -185,8 +185,12 @@ PY
     echo "JDK 17 is required by the pinned packaging setup." >&2; exit 1;
   }
 
-  export BUILD_BASE
-  python3 "$SOURCE_DIR/build_files/android/build.py" lite --clean
+  # build.py hard-codes its output directory from the Blender checkout path.
+  # Invoke the canonical build_apk.sh directly so BUILD_BASE remains explicit.
+  rm -rf "$BUILD_BASE/build_android_lite" \
+         "$BUILD_BASE/build_host_tools_lite" \
+         "$BUILD_BASE/android_apk_stage_lite"
+  BUILD_BASE="$BUILD_BASE" "$SOURCE_DIR/build_files/android/build_apk.sh" lite
   APK="$BUILD_BASE/android_apk_stage_lite/blender-lite.apk"
   [[ -s "$APK" ]] || { echo "Build completed without expected APK: $APK" >&2; exit 1; }
   "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify "$APK"
