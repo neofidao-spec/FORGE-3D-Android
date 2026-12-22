@@ -185,6 +185,20 @@ parts = tuple(int(x) for x in sys.argv[1].split(".")[:2])
 if parts < (3, 26):
     raise SystemExit(f"CMake >= 3.26 required, found {sys.argv[1]}")
 PY
+  HOST_CC_VERSION="$("$ANDROID_HOST_CC" --version | head -n1)"
+  python3 - "$HOST_CC_VERSION" <<'PY'
+import re, sys
+line = sys.argv[1].lower()
+match = re.search(r"(?:gcc|g\+\+|clang)(?: version)?\s+(\d+)", line)
+if not match:
+    raise SystemExit(f"Cannot identify Blender host compiler version: {sys.argv[1]}")
+version = int(match.group(1))
+minimum = 17 if "clang" in line else 14
+if version < minimum:
+    raise SystemExit(
+        f"Host compiler too old ({sys.argv[1]}): need GCC >= 14 or Clang >= 17"
+    )
+PY
   java -version 2>&1 | grep -q '17\.' || {
     echo "JDK 17 is required by the pinned packaging setup." >&2; exit 1;
   }
