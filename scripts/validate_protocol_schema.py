@@ -76,6 +76,9 @@ def main():
     assert len(android["vulkanHeadersCommit"]) == 40
     assert all(char in "0123456789abcdef" for char in android["vulkanHeadersCommit"])
     assert android["vulkanHeadersVersion"] == "1.4.341"
+    assert android["vulkanHeadersRepository"] == "https://github.com/KhronosGroup/Vulkan-Headers.git"
+    assert host_submodule["remote"] == "https://projects.blender.org/blender/lib-linux_x64.git"
+    assert android_submodule["remote"] == "https://projects.blender.org/blender/lib-android_arm64.git"
 
     print(
         f"FCP v0 schema OK: {len(command_names)} command variants; "
