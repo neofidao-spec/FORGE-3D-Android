@@ -59,3 +59,10 @@ Inspection of the published Android build guide reveals several constraints that
 - The upstream build guide describes a native BlenderActivity/NativeActivity and a full Blender runtime payload. This is not yet a custom FORGE UI architecture. We need a deliberate integration design that preserves Blender data/file handling while replacing or adapting the phone-facing experience; a WebView wrapper or merely renaming the APK is not acceptable.
 
 Reference: https://github.com/simfeo/blender/blob/android/build_files/android/BUILDING.md (reviewed 2026-12-22).
+
+
+## Hardware match refinement — 2026-12-22
+The candidate Android source README records a successful run on a Viewedge Tab 11 using MediaTek Helio G99 / MT6789 and Mali-G57 MC2 (ARM driver r32p1, Vulkan 1.1). This materially improves confidence that the target GPU family is viable. The Redmi Note 13 Pro 4G itself remains untested; driver version, firmware, thermals, memory and display resolution can change the result. The correct next step is a device test, not a blanket compatibility claim. See docs/ANDROID_PORT_AUDIT.md.
+
+## Exact candidate revision
+Use simfeo/blender branch android at commit ee5957e36dc9330f84fa0b8569748f98b05233d9 as the initial source audit reference. Do not build from the moving branch head. The source is a fork/mirror; verify its upstream sync and required Blender Projects LFS/submodule inputs before pinning it as a build dependency.
