@@ -70,7 +70,7 @@ def main() -> int:
         for name in native:
             with archive.open(name) as stream:
                 header = stream.read(20)
-            if len(header) < 20 or header[:4] != b"\\x7fELF":
+            if len(header) < 20 or header[:4] != b"\x7fELF":
                 failures.append(f"{name}: not ELF")
                 continue
             elf_class, data_encoding = header[4], header[5]
@@ -85,7 +85,11 @@ def main() -> int:
         if failures:
             raise SystemExit("Native library ABI audit failed:\n" + "\n".join(failures))
 
-    digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+    digest_state = hashlib.sha256()
+    with apk.open("rb") as apk_stream:
+        for chunk in iter(lambda: apk_stream.read(1024 * 1024), b""):
+            digest_state.update(chunk)
+    digest = digest_state.hexdigest()
     lines = [
         "FORGE Android runtime APK structural audit",
         f"package=org.blender.blender",
