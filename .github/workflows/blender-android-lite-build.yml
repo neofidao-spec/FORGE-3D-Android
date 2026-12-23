@@ -181,6 +181,7 @@ jobs:
           {
             echo "artifact=blender-android-lite-candidate.apk"
             echo "source_commit=$(python3 -c 'import json; print(json.load(open("upstream/blender-android.lock.json"))["runtime"]["commit"])')"
+            echo "forge_commit=$(git rev-parse HEAD)"
             echo "profile=lite"
             echo "abi=arm64-v8a"
             echo "sha256=$(sha256sum "$APK" | awk '{print $1}')"
@@ -190,6 +191,26 @@ jobs:
             --aapt "$ANDROID_HOME/build-tools/35.0.1/aapt" \
             --report build/forge-artifacts/apk-structural-audit.txt
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify "$APK"
+
+          # Structural APK checks do not prove the FORGE bridge was linked.
+          # Verify every JNI entry point expected by the Kotlin/Java adapter.
+          unzip -p "$APK" lib/arm64-v8a/libblender.so > "$RUNNER_TEMP/libblender.so"
+          LLVM_NM="$HOME/android-sdk/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          test -x "$LLVM_NM"
+          "$LLVM_NM" -D --defined-only "$RUNNER_TEMP/libblender.so" > "$RUNNER_TEMP/blender-dynsyms.txt"
+          for symbol in \
+            Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot \
+            Java_org_blender_blender_BlenderActivity_nativeSelectObject \
+            Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform \
+            Java_org_blender_blender_BlenderActivity_nativeUndo \
+            Java_org_blender_blender_BlenderActivity_nativeRedo \
+            Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot; do
+            if ! grep -Fq "$symbol" "$RUNNER_TEMP/blender-dynsyms.txt"; then
+              echo "Missing FORGE JNI symbol in libblender.so: $symbol" >&2
+              exit 1
+            fi
+            echo "jni_symbol=PASS:$symbol" | tee -a build/forge-artifacts/build-manifest.txt
+          done
 
       - name: Upload Blender runtime candidate
         if: success()
