@@ -1,12 +1,11 @@
 # Native Integration POC Gate
 
-Status: **minimal native overlay POC implemented in source; Blender build and device gates remain open**  
+Status: **native overlay candidate builds successfully; all physical-device and live-runtime gates remain open**  
 Source audited: `simfeo/blender` branch `android`, commit
 `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
 
 This document records source-level facts and the proof required before FORGE
-ships an Android shell around Blender. It is not a claim that a working APK
-exists.
+ships an Android shell around Blender. A compiled candidate APK exists, but this is not a claim that the editor has passed live runtime or device testing.
 
 ## 1. Confirmed source facts
 
@@ -164,5 +163,4 @@ Do not promise a frame rate, memory ceiling, or APK size until measured.
 6. Only then expand the custom workspace into project browser, inspector,
    object hierarchy, and contextual tool sheets.
 
-**Current result:** source-level feasibility is promising, but overlay,
-command-bridge, and real-device file round-trip gates remain untested.
+**Current result:** the minimal native overlay compiles into a signed arm64-v8a candidate APK. GitHub Actions run [51370546295](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51370546295) passed the pinned Blender lite build, APK structural audit, signature verification, and all six FCP JNI symbol checks. The APK is still a candidate only: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain untested.
