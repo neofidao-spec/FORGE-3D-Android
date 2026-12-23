@@ -85,6 +85,39 @@ class ProjectWorkspaceStoreTest {
         }
     }
 
+
+    @Test
+    fun replacesProjectContentsWithoutChangingProjectIdentity() {
+        withStore { store ->
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(1, 2)))
+            val saved = store.replaceProjectContents(
+                imported.id,
+                ByteArrayInputStream(byteArrayOf(7, 8, 9))
+            )
+
+            assertEquals(imported.id, saved.id)
+            assertEquals(imported.displayName, saved.displayName)
+            assertEquals(byteArrayOf(7, 8, 9).toList(), saved.blendFile.readBytes().toList())
+            assertNull(File(saved.blendFile.parentFile, "project.blend.previous").takeIf { it.exists() })
+        }
+    }
+
+    @Test
+    fun refusesEmptyReplacementAndPreservesLastKnownGoodProject() {
+        withStore { store ->
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(3, 4, 5)))
+            try {
+                store.replaceProjectContents(imported.id, ByteArrayInputStream(byteArrayOf()))
+                throw AssertionError("Expected empty replacement to be rejected")
+            } catch (_: java.io.IOException) {
+                // Expected.
+            }
+
+            assertEquals(byteArrayOf(3, 4, 5).toList(), imported.blendFile.readBytes().toList())
+            assertTrue(store.find(imported.id) != null)
+        }
+    }
+
     private lateinit var storeRoot: File
 
     private fun withStore(block: (ProjectWorkspaceStore) -> Unit) {
