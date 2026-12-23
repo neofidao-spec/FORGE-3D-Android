@@ -82,11 +82,34 @@ class ProjectWorkspaceStoreTest {
     }
 
     @Test
+    fun recoversLastKnownGoodProjectAfterInterruptedReplacement() {
+        withStore { store ->
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(2, 4, 6)))
+            val backup = File(imported.blendFile.parentFile, "project.blend.previous")
+            assertTrue(imported.blendFile.renameTo(backup))
+
+            val recovered = store.find(imported.id)
+            assertEquals(imported.id, recovered?.id)
+            assertEquals(blendBytes(2, 4, 6).toList(), recovered?.blendFile?.readBytes()?.toList())
+            assertTrue(!backup.exists())
+        }
+    }
+
+    @Test
+    fun refusesToRestoreProjectWhenWorkingCopyHeaderIsCorrupted() {
+        withStore { store ->
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(1, 3, 5)))
+            imported.blendFile.writeText("not a Blender file")
+            assertNull(store.find(imported.id))
+        }
+    }
+
+    @Test
     fun rejectsProjectWhenMetadataIdentityDoesNotMatchDirectory() {
         withStore { store ->
             val imported = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(1)))
             val metadata = File(imported.blendFile.parentFile, "project.properties")
-            metadata.writeText("id=00000000-0000-0000-0000-000000000000\\ndisplayName=scene.blend\\n")
+            metadata.writeText("id=00000000-0000-0000-0000-000000000000\ndisplayName=scene.blend\n")
             assertNull(store.find(imported.id))
         }
     }
