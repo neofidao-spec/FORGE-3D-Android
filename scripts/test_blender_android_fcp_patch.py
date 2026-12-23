@@ -52,6 +52,11 @@ def fixture(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     cpp.parent.mkdir(parents=True)
     java.parent.mkdir(parents=True)
     creator.mkdir(parents=True)
+    object_editor = source / "source/blender/editors/object"
+    object_editor.mkdir(parents=True)
+    (object_editor / "object_ops.cc").write_text('  WM_operatortype_append(OBJECT_OT_transform_apply);\\n', encoding="utf-8")
+    (object_editor / "object_intern.hh").write_text('void OBJECT_OT_transform_apply(wmOperatorType *ot);\\n', encoding="utf-8")
+    (object_editor / "CMakeLists.txt").write_text('  object_transform.cc\\n', encoding="utf-8")
     cpp.write_text(CPP, encoding="utf-8")
     java.write_text(JAVA, encoding="utf-8")
     (creator / "CMakeLists.txt").write_text(CMAKE, encoding="utf-8")
@@ -84,9 +89,20 @@ def main() -> int:
         assert "Java_org_blender_blender_BlenderActivity_nativeSelectObject" in bridge.read_text(encoding="utf-8")
         assert "nativeSelectObject(String objectId)" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         assert bridge_text.count("forge_set_object_transform") == 2
-        assert "blender::DEG_id_tag_update(&target->id, blender::ID_RECALC_TRANSFORM)" in bridge_text
+        assert "WM_operator_name_call" in bridge_text
+        assert "OPERATOR_FINISHED" in bridge_text
         assert "target->rotmode = blender::ROT_MODE_XYZ" in bridge_text
         assert "target->id.lib != nullptr" in bridge_text
+        operator_source = source / "source/blender/editors/object/forge_object_transform.cc"
+        assert operator_source.is_file()
+        operator_text = operator_source.read_text(encoding="utf-8")
+        assert "OPTYPE_REGISTER | OPTYPE_UNDO" in operator_text
+        assert "RNA_property_float_get_array" in operator_text
+        assert "DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM)" in operator_text
+        assert "WM_event_add_notifier" in operator_text
+        assert "WM_operatortype_append(OBJECT_OT_forge_set_transform);" in (source / "source/blender/editors/object/object_ops.cc").read_text(encoding="utf-8")
+        assert "void OBJECT_OT_forge_set_transform(wmOperatorType *ot);" in (source / "source/blender/editors/object/object_intern.hh").read_text(encoding="utf-8")
+        assert "forge_object_transform.cc" in (source / "source/blender/editors/object/CMakeLists.txt").read_text(encoding="utf-8")
         assert "nativeSetObjectTransform(String objectId, float[] location" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
