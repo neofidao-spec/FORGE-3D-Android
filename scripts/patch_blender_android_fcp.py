@@ -19,6 +19,9 @@ BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include "DEG_depsgraph.hh"
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
+#include "RNA_access.hh"
+#include "WM_api.hh"
+#include "WM_types.hh"
 #include "ForgeCommandQueue.hpp"
 
 #include <jni.h>
@@ -332,20 +335,38 @@ static bool forge_set_object_transform(blender::bContext *context,
   }
   if (target == nullptr || target->id.lib != nullptr) return false;
 
-  /* FCP v0 sets local location, XYZ Euler radians, and local scale. */
-  target->loc[0] = static_cast<float>(transform.location.x);
-  target->loc[1] = static_cast<float>(transform.location.y);
-  target->loc[2] = static_cast<float>(transform.location.z);
-  target->rotmode = blender::ROT_MODE_XYZ;
-  target->rot[0] = static_cast<float>(transform.rotation_euler.x);
-  target->rot[1] = static_cast<float>(transform.rotation_euler.y);
-  target->rot[2] = static_cast<float>(transform.rotation_euler.z);
-  target->scale[0] = static_cast<float>(transform.scale.x);
-  target->scale[1] = static_cast<float>(transform.scale.y);
-  target->scale[2] = static_cast<float>(transform.scale.z);
-  blender::DEG_id_tag_update(&target->id, blender::ID_RECALC_TRANSFORM);
-  return true;
-}
+  /* Blender Window Manager owns the OPTYPE_UNDO transaction boundary. */
+  blender::PointerRNA properties =
+      blender::WM_operator_properties_create("OBJECT_OT_forge_set_transform");
+  blender::PropertyRNA *id_prop = blender::RNA_struct_find_property(&properties, "object_id");
+  blender::PropertyRNA *loc_prop = blender::RNA_struct_find_property(&properties, "location");
+  blender::PropertyRNA *rot_prop = blender::RNA_struct_find_property(&properties, "rotation_euler");
+  blender::PropertyRNA *scale_prop = blender::RNA_struct_find_property(&properties, "scale");
+  if (id_prop == nullptr || loc_prop == nullptr || rot_prop == nullptr || scale_prop == nullptr) {
+    blender::WM_operator_properties_free(&properties);
+    return false;
+  }
+  const float location[3] = {float(transform.location.x), float(transform.location.y), float(transform.location.z)};
+  const float rotation[3] = {float(transform.rotation_euler.x), float(transform.rotation_euler.y), float(transform.rotation_euler.z)};
+  const float scale[3] = {float(transform.scale.x), float(transform.scale.y), float(transform.scale.z)};
+  blender::RNA_property_string_set(&properties, id_prop, transform.object_id.c_str());
+  blender::RNA_property_float_set_array(&properties, loc_prop, location);
+  blender::RNA_property_float_set_array(&properties, rot_prop, rotation);
+  blender::RNA_property_float_set_array(&properties, scale_prop, scale);
+  const blender::wmOperatorStatus status = blender::WM_operator_name_call(
+      context, "OBJECT_OT_forge_set_transform", blender::wm::OpCallContext::ExecDefault,
+      &properties, nullptr);
+  blender::WM_operator_properties_free(&properties);
+  if (status != blender::OPERATOR_FINISHED) return false;
+
+  constexpr double kTolerance = 1.0e-5;
+  for (int i = 0; i < 3; ++i) {
+    if (std::abs(double(target->loc[i]) - location[i]) > kTolerance ||
+        std::abs(double(target->rot[i]) - rotation[i]) > kTolerance ||
+        std::abs(double(target->scale[i]) - scale[i]) > kTolerance) return false;
+  }
+  return target->rotmode == blender::ROT_MODE_XYZ;
+
 
 static void forge_drain_commands(blender::bContext *context)
 {
@@ -603,6 +624,89 @@ def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str, *,
         temporary = pathlib.Path(tmp.name)
     temporary.replace(path)
 
+FORGE_OPERATOR_SOURCE = r'''/* SPDX-License-Identifier: GPL-2.0-or-later */
+/** FORGE atomic, undoable local-transform operator. */
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include "DNA_object_types.h"
+#include "BKE_context.hh"
+#include "BKE_layer.hh"
+#include "BKE_lib_id.hh"
+#include "DEG_depsgraph.hh"
+#include "ED_object.hh"
+#include "RNA_access.hh"
+#include "RNA_define.hh"
+#include "WM_api.hh"
+#include "WM_types.hh"
+#include "object_intern.hh"
+
+namespace blender::ed::object {
+static wmOperatorStatus forge_set_transform_exec(bContext *C, wmOperator *op)
+{
+  Main *bmain = CTX_data_main(C);
+  ViewLayer *view_layer = CTX_data_view_layer(C);
+  if (bmain == nullptr || view_layer == nullptr) return OPERATOR_CANCELLED;
+  const std::string object_id =
+      RNA_property_string_get(op->ptr, RNA_struct_find_property(op->ptr, "object_id"));
+  if (object_id.size() < 4 || object_id.compare(0, 3, "ob:") != 0) return OPERATOR_CANCELLED;
+  std::uint64_t uid = 0;
+  for (std::size_t i = 3; i < object_id.size(); ++i) {
+    const char c = object_id[i];
+    if (c < '0' || c > '9' || uid > (UINT64_MAX - std::uint64_t(c - '0')) / 10)
+      return OPERATOR_CANCELLED;
+    uid = uid * 10 + std::uint64_t(c - '0');
+  }
+  if (uid == 0) return OPERATOR_CANCELLED;
+  Object *target = nullptr;
+  for (Base *base : view_layer->object_bases_array()) {
+    Object *object = base ? base->object : nullptr;
+    if (!object) continue;
+    BKE_lib_libblock_session_uid_ensure(&object->id);
+    if (std::uint64_t(object->id.session_uid) == uid) { target = object; break; }
+  }
+  if (!target || target->id.lib) return OPERATOR_CANCELLED;
+  float loc[3], rot[3], scale[3];
+  RNA_property_float_get_array(op->ptr, RNA_struct_find_property(op->ptr, "location"), loc);
+  RNA_property_float_get_array(op->ptr, RNA_struct_find_property(op->ptr, "rotation_euler"), rot);
+  RNA_property_float_get_array(op->ptr, RNA_struct_find_property(op->ptr, "scale"), scale);
+  for (int i = 0; i < 3; ++i)
+    if (!std::isfinite(loc[i]) || !std::isfinite(rot[i]) || !std::isfinite(scale[i]))
+      return OPERATOR_CANCELLED;
+
+  /* FCP v0 mutates local channels only; rotation is XYZ Euler radians.
+   * Parent/constraint evaluation may alter world-space appearance. */
+  target->loc[0] = loc[0]; target->loc[1] = loc[1]; target->loc[2] = loc[2];
+  target->rotmode = ROT_MODE_XYZ;
+  target->rot[0] = rot[0]; target->rot[1] = rot[1]; target->rot[2] = rot[2];
+  target->scale[0] = scale[0]; target->scale[1] = scale[1]; target->scale[2] = scale[2];
+  DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM);
+  WM_event_add_notifier(C, NC_OBJECT | ND_TRANSFORM, target);
+  return OPERATOR_FINISHED;
+}
+
+void OBJECT_OT_forge_set_transform(wmOperatorType *ot)
+{
+  ot->name = "FORGE Set Object Transform";
+  ot->description = "Set local object transform as one undoable transaction";
+  ot->idname = "OBJECT_OT_forge_set_transform";
+  ot->exec = forge_set_transform_exec;
+  ot->poll = ED_operator_scene_editable;
+  ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
+  ot->prop = RNA_def_string(ot->srna, "object_id", "", 129, "Object ID",
+                            "FORGE session-scoped object identifier");
+  RNA_def_float_array(ot->srna, "location", 3, nullptr, -1.0e20f, 1.0e20f,
+                      "Location", "Local location", -1000.0f, 1000.0f);
+  const float zero[3] = {0.0f, 0.0f, 0.0f};
+  RNA_def_float_array(ot->srna, "rotation_euler", 3, zero, -1.0e20f, 1.0e20f,
+                      "Rotation", "Local XYZ Euler radians", -6.2831853f, 6.2831853f);
+  const float one[3] = {1.0f, 1.0f, 1.0f};
+  RNA_def_float_array(ot->srna, "scale", 3, one, -1.0e20f, 1.0e20f,
+                      "Scale", "Local scale", -1000.0f, 1000.0f);
+}
+}  // namespace blender::ed::object
+'''
+
 BRIDGE_WRAPPERS = "\n\nnamespace blender {\nvoid FORGE_android_bridge_ensure(bContext * /*context*/)\n{\n  forge_ensure_queue();\n}\n\nvoid FORGE_android_bridge_drain(bContext *context)\n{\n  forge_drain_commands(context);\n}\n\nvoid FORGE_android_bridge_shutdown()\n{\n  forge_shutdown_queue();\n}\n}\n"
 FORWARD_DECLARATIONS = "void FORGE_android_bridge_ensure(bContext *C);\nvoid FORGE_android_bridge_drain(bContext *C);\nvoid FORGE_android_bridge_shutdown();\n"
 
@@ -618,10 +722,33 @@ def main() -> int:
     java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
     cmake = source / "source/creator/CMakeLists.txt"
     bridge_source = source / "source/creator/forge_android_bridge.cc"
+    operator_source = source / "source/blender/editors/object/forge_object_transform.cc"
     queue_source = repo / "integration/native/ForgeCommandQueue.hpp"
     queue_target = source / "source/creator/ForgeCommandQueue.hpp"
     if not cpp.is_file() or not java.is_file() or not cmake.is_file() or not queue_source.is_file():
         raise SystemExit("Pinned Blender Android source or FORGE queue header is missing")
+
+    object_ops = source / "source/blender/editors/object/object_ops.cc"
+    object_intern = source / "source/blender/editors/object/object_intern.hh"
+    object_cmake = source / "source/blender/editors/object/CMakeLists.txt"
+    if not object_ops.is_file() or not object_intern.is_file() or not object_cmake.is_file():
+        raise SystemExit("Pinned Blender object editor sources are missing")
+    if operator_source.exists():
+        if operator_source.read_text(encoding="utf-8") != FORGE_OPERATOR_SOURCE:
+            raise SystemExit("Refusing to overwrite a different forge_object_transform.cc")
+    else:
+        operator_source.write_text(FORGE_OPERATOR_SOURCE, encoding="utf-8")
+    replace_once(object_ops, '  WM_operatortype_append(OBJECT_OT_transform_apply);\\n',
+                 '  WM_operatortype_append(OBJECT_OT_transform_apply);\\n'
+                 '  WM_operatortype_append(OBJECT_OT_forge_set_transform);\\n',
+                 "FORGE transform operator registration")
+    replace_once(object_intern, 'void OBJECT_OT_transform_apply(wmOperatorType *ot);\\n',
+                 'void OBJECT_OT_transform_apply(wmOperatorType *ot);\\n'
+                 'void OBJECT_OT_forge_set_transform(wmOperatorType *ot);\\n',
+                 "FORGE transform operator declaration")
+    replace_once(object_cmake, '  object_transform.cc\\n',
+                 '  object_transform.cc\\n  forge_object_transform.cc\\n',
+                 "FORGE transform editor target")
 
     expected_header = queue_source.read_bytes()
     if queue_target.exists() and queue_target.read_bytes() != expected_header:
@@ -690,6 +817,10 @@ def main() -> int:
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
         (bridge_check, "forge_set_object_transform", 2),
+        (bridge_check, "WM_operator_name_call", 1),
+        (operator_source.read_text(encoding="utf-8"), "OPTYPE_REGISTER | OPTYPE_UNDO", 1),
+        (object_ops.read_text(encoding="utf-8"), "WM_operatortype_append(OBJECT_OT_forge_set_transform);", 1),
+        (object_cmake.read_text(encoding="utf-8"), "  forge_object_transform.cc", 1),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 2),
@@ -699,7 +830,7 @@ def main() -> int:
     for content, needle, expected in checks:
         if content.count(needle) != expected:
             raise SystemExit(f"Post-patch verification failed for {needle!r}")
-    print("Applied/verified FORGE read-only scene snapshot bridge patch.")
+    print("Applied/verified FORGE bridge and undoable transform operator patch.")
     return 0
 
 if __name__ == "__main__":
