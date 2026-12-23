@@ -695,9 +695,9 @@ void OBJECT_OT_forge_set_transform(wmOperatorType *ot)
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
   ot->prop = RNA_def_string(ot->srna, "object_id", "", 129, "Object ID",
                             "FORGE session-scoped object identifier");
-  RNA_def_float_array(ot->srna, "location", 3, nullptr, -1.0e20f, 1.0e20f,
-                      "Location", "Local location", -1000.0f, 1000.0f);
   const float zero[3] = {0.0f, 0.0f, 0.0f};
+  RNA_def_float_array(ot->srna, "location", 3, zero, -1.0e20f, 1.0e20f,
+                      "Location", "Local location", -1000.0f, 1000.0f);
   RNA_def_float_array(ot->srna, "rotation_euler", 3, zero, -1.0e20f, 1.0e20f,
                       "Rotation", "Local XYZ Euler radians", -6.2831853f, 6.2831853f);
   const float one[3] = {1.0f, 1.0f, 1.0f};
