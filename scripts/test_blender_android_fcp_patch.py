@@ -72,6 +72,11 @@ def main() -> int:
         bridge = source / "source/creator/forge_android_bridge.cc"
         assert bridge.is_file()
         assert "forge_snapshot_json" in bridge.read_text(encoding="utf-8")
+        assert "forge_select_object" in bridge.read_text(encoding="utf-8")
+        assert "BKE_view_layer_base_deselect_all(*bmain, scene, view_layer)" in bridge.read_text(encoding="utf-8")
+        assert "BKE_view_layer_base_select_and_set_active(view_layer, target)" in bridge.read_text(encoding="utf-8")
+        assert "Java_org_blender_blender_BlenderActivity_nativeSelectObject" in bridge.read_text(encoding="utf-8")
+        assert "nativeSelectObject(String objectId)" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
         assert "std::isfinite(value)" in bridge_text
