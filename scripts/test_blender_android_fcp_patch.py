@@ -91,13 +91,13 @@ def main() -> int:
         assert bridge_text.count("forge_set_object_transform") == 2
         assert "WM_operator_name_call" in bridge_text
         assert "OPERATOR_FINISHED" in bridge_text
-        assert "target->rotmode = blender::ROT_MODE_XYZ" in bridge_text
         assert "target->id.lib != nullptr" in bridge_text
         operator_source = source / "source/blender/editors/object/forge_object_transform.cc"
         assert operator_source.is_file()
         operator_text = operator_source.read_text(encoding="utf-8")
         assert "OPTYPE_REGISTER | OPTYPE_UNDO" in operator_text
         assert "RNA_property_float_get_array" in operator_text
+        assert "target->rotmode = ROT_MODE_XYZ" in operator_text
         assert "DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM)" in operator_text
         assert "WM_event_add_notifier" in operator_text
         assert "WM_operatortype_append(OBJECT_OT_forge_set_transform);" in (source / "source/blender/editors/object/object_ops.cc").read_text(encoding="utf-8")
