@@ -62,6 +62,29 @@ class ProjectWorkspaceStoreTest {
         }
     }
 
+
+    @Test
+    fun stripsPathComponentsFromImportedDisplayName() {
+        withStore { store ->
+            val imported = store.importBlend(
+                "../../outside.blend",
+                ByteArrayInputStream(byteArrayOf(9, 8))
+            )
+            assertEquals("outside.blend", imported.displayName)
+            assertTrue(imported.blendFile.canonicalPath.startsWith(storeRoot.canonicalPath))
+        }
+    }
+
+    @Test
+    fun rejectsProjectWhenMetadataIdentityDoesNotMatchDirectory() {
+        withStore { store ->
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(1)))
+            val metadata = File(imported.blendFile.parentFile, "project.properties")
+            metadata.writeText("id=00000000-0000-0000-0000-000000000000\\ndisplayName=scene.blend\\n")
+            assertNull(store.find(imported.id))
+        }
+    }
+
     private lateinit var storeRoot: File
 
     private fun withStore(block: (ProjectWorkspaceStore) -> Unit) {
