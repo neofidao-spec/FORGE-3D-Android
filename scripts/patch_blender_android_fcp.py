@@ -635,6 +635,7 @@ FORGE_OPERATOR_SOURCE = r'''/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "BKE_lib_id.hh"
 #include "DEG_depsgraph.hh"
 #include "ED_object.hh"
+#include "ED_screen.hh"
 #include "RNA_access.hh"
 #include "RNA_define.hh"
 #include "WM_api.hh"
