@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Apply the read-only FCP scene-snapshot bridge to the pinned Blender Android source.
+"""Apply the FCP bridge to the pinned Blender Android source.
 
-The patch intentionally implements only RequestSceneSnapshot. Mutating commands remain
-queued but are not accepted from Java until their Blender-side semantics are proven.
+Scene snapshot, object selection, and local object transform commands are implemented.
+Other mutating commands remain unavailable until their Blender-side semantics are proven.
 """
 from __future__ import annotations
 
@@ -689,7 +689,7 @@ def main() -> int:
         (cpp_text, "blender::FORGE_android_bridge_shutdown();", 2),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
-        (bridge_check, "forge_set_object_transform", 1),
+        (bridge_check, "forge_set_object_transform", 2),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 2),
