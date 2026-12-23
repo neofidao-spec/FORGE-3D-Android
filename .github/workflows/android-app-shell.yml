@@ -7,15 +7,6 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-app-shell.yml"
-  push:
-    branches:
-      - "feat/**"
-      - "integration/**"
-    paths:
-      - "app/**"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - ".github/workflows/android-app-shell.yml"
   workflow_dispatch:
 
 permissions:
