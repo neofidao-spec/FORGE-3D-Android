@@ -86,14 +86,14 @@ class MainActivity : Activity() {
 
     private fun launchCreateDocument() {
         val current = activeProject
-        if (current == null || !current.isFile) {
+        if (current == null || !current.blendFile.isFile) {
             showStatus("Open a .blend project first. Save As does not create an empty or fake Blender file.")
             return
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/octet-stream"
-            putExtra(Intent.EXTRA_TITLE, current.name)
+            putExtra(Intent.EXTRA_TITLE, current.displayName)
             addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         startActivityForResult(intent, REQUEST_SAVE_AS)
