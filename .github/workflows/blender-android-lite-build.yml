@@ -152,6 +152,14 @@ jobs:
           ccache --zero-stats
           ccache --show-stats
 
+      - name: Run offline patcher regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/patch_blender_android_fcp.py scripts/patch_blender_android_packaging.py
+          python3 scripts/test_blender_android_fcp_patch.py
+          python3 scripts/test_android_packaging_patches.py
+
       - name: Prepare pinned Blender sources and build lite APK
         shell: bash
         run: |
