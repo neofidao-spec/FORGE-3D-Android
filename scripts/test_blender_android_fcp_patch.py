@@ -73,6 +73,9 @@ def main() -> int:
         assert bridge.is_file()
         assert "forge_snapshot_json" in bridge.read_text(encoding="utf-8")
         assert "forge_select_object" in bridge.read_text(encoding="utf-8")
+        bridge_text = bridge.read_text(encoding="utf-8")
+        assert r'"{\\"protocolVersion\\":0' not in bridge_text
+        assert r'"{\\\\\\"protocolVersion' not in bridge_text
         assert "BKE_view_layer_base_deselect_all(*bmain, scene, view_layer)" in bridge.read_text(encoding="utf-8")
         assert "BKE_view_layer_base_select_and_set_active(view_layer, target)" in bridge.read_text(encoding="utf-8")
         assert "BASE_SELECTABLE" in bridge.read_text(encoding="utf-8")
