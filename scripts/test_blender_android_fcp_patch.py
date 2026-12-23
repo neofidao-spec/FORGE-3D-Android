@@ -103,6 +103,9 @@ def main() -> int:
         assert "WM_operatortype_append(OBJECT_OT_forge_set_transform);" in (source / "source/blender/editors/object/object_ops.cc").read_text(encoding="utf-8")
         assert "void OBJECT_OT_forge_set_transform(wmOperatorType *ot);" in (source / "source/blender/editors/object/object_intern.hh").read_text(encoding="utf-8")
         assert "forge_object_transform.cc" in (source / "source/blender/editors/object/CMakeLists.txt").read_text(encoding="utf-8")
+        object_cmake_text = (source / "source/blender/editors/object/CMakeLists.txt").read_text(encoding="utf-8")
+        assert object_cmake_text.count("  object_transform.cc\\n") == 1
+        assert object_cmake_text.count("  forge_object_transform.cc\\n") == 1
         assert "nativeSetObjectTransform(String objectId, float[] location" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
