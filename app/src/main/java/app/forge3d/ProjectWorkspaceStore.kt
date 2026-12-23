@@ -4,6 +4,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.BufferedInputStream
+import java.util.zip.GZIPInputStream
 import java.util.Properties
 import java.util.UUID
 
@@ -160,12 +162,23 @@ internal class ProjectWorkspaceStore(private val root: File) {
             throw IOException("Document is too small to contain a Blender project header")
         }
         val header = ByteArray(BLEND_HEADER_SIZE)
-        file.inputStream().use { input ->
-            var offset = 0
-            while (offset < header.size) {
-                val count = input.read(header, offset, header.size - offset)
-                if (count < 0) throw IOException("Incomplete Blender project header")
-                offset += count
+        BufferedInputStream(file.inputStream()).use { buffered ->
+            buffered.mark(2)
+            val first = buffered.read()
+            val second = buffered.read()
+            buffered.reset()
+            val payload = if (first == 0x1f && second == 0x8b) {
+                GZIPInputStream(buffered)
+            } else {
+                buffered
+            }
+            payload.use { input ->
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) throw IOException("Incomplete Blender project header")
+                    offset += count
+                }
             }
         }
 
