@@ -84,7 +84,7 @@ internal class ProjectWorkspaceStore(private val root: File) {
 
         return try {
             val properties = Properties()
-            metadataFile.inputStream().use(properties::load)
+            metadataFile.inputStream().use { input -> properties.load(input) }
             val storedId = properties.getProperty("id") ?: return null
             val displayName = properties.getProperty("displayName") ?: return null
             if (storedId != parsedId || !displayName.endsWith(".blend", ignoreCase = true)) {
