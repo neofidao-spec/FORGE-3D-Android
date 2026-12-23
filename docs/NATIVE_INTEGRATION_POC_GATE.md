@@ -1,6 +1,6 @@
 # Native Integration POC Gate
 
-Status: **investigation complete; implementation gate not yet passed**  
+Status: **minimal native overlay POC implemented in source; Blender build and device gates remain open**  
 Source audited: `simfeo/blender` branch `android`, commit
 `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
 
