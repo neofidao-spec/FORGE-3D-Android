@@ -343,7 +343,7 @@ static bool forge_set_object_transform(blender::bContext *context,
   target->scale[0] = static_cast<float>(transform.scale.x);
   target->scale[1] = static_cast<float>(transform.scale.y);
   target->scale[2] = static_cast<float>(transform.scale.z);
-  DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM);
+  blender::DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM);
   return true;
 }
 
