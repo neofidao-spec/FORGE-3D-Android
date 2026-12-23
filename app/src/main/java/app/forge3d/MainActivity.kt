@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -11,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executors
 
 /**
  * First Android shell and SAF boundary.
@@ -23,6 +26,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var projectName: TextView
     private lateinit var projectStore: ProjectWorkspaceStore
+    private val documentIo = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var activeProject: ProjectWorkspaceStore.Project? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,6 +35,11 @@ class MainActivity : Activity() {
         projectStore = ProjectWorkspaceStore(File(filesDir, "projects"))
         buildWorkspace()
         restoreLastProject()
+    }
+
+    override fun onDestroy() {
+        documentIo.shutdownNow()
+        super.onDestroy()
     }
 
     private fun buildWorkspace() {
@@ -105,13 +115,21 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
 
-        try {
-            when (requestCode) {
-                REQUEST_OPEN -> importProject(uri)
-                REQUEST_SAVE_AS -> exportProject(uri)
+        val projectForExport = activeProject?.blendFile
+        showStatus(if (requestCode == REQUEST_OPEN) "Importing project…" else "Preparing project copy…")
+        documentIo.execute {
+            try {
+                when (requestCode) {
+                    REQUEST_OPEN -> importProject(uri)
+                    REQUEST_SAVE_AS -> exportProject(uri, projectForExport)
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isFinishing && !isDestroyed) {
+                        showStatus("Document operation failed: ${error.message ?: error.javaClass.simpleName}")
+                    }
+                }
             }
-        } catch (error: Exception) {
-            showStatus("Document operation failed: ${error.message ?: error.javaClass.simpleName}")
         }
     }
 
@@ -121,23 +139,33 @@ class MainActivity : Activity() {
             ?: throw IOException("Provider returned no readable stream")
         val project = input.use { projectStore.importBlend(displayName, it) }
 
-        activeProject = project
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putString(KEY_LAST_PROJECT_ID, project.id)
-            .apply()
-        projectName.text = project.displayName
-        showStatus(
-            "Staged ${project.blendFile.length()} bytes in private storage. " +
-                "Blender parsing, scene editing, and round-trip verification are not available yet."
-        )
+        mainHandler.post {
+            if (!isFinishing && !isDestroyed) {
+                activeProject = project
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString(KEY_LAST_PROJECT_ID, project.id)
+                    .apply()
+                projectName.text = project.displayName
+                showStatus(
+                    "Staged ${project.blendFile.length()} bytes in private storage. " +
+                        "Blender parsing, scene editing, and round-trip verification are not available yet."
+                )
+            }
+        }
     }
 
-    private fun exportProject(uri: Uri) {
-        val source = activeProject?.blendFile ?: throw IOException("No active project")
+    private fun exportProject(uri: Uri, source: File?) {
+        val projectFile = source ?: throw IOException("No active project")
+        if (!projectFile.isFile) throw IOException("Active project file is missing")
         contentResolver.openOutputStream(uri, "wt")?.use { output ->
-            source.inputStream().use { input -> input.copyTo(output) }
+            projectFile.inputStream().use { input -> input.copyTo(output) }
+            output.flush()
         } ?: throw IOException("Provider returned no writable stream")
-        showStatus("Saved a copy to the selected document provider. Reopen/round-trip verification is still pending.")
+        mainHandler.post {
+            if (!isFinishing && !isDestroyed) {
+                showStatus("Saved a copy to the selected document provider. Reopen/round-trip verification is still pending.")
+            }
+        }
     }
 
     private fun restoreLastProject() {
