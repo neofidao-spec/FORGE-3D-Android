@@ -71,6 +71,53 @@ internal class ProjectWorkspaceStore(private val root: File) {
         }
     }
 
+    /**
+     * Replaces the private working copy only after the new stream has been fully
+     * staged and synced. The previous file is retained until the commit succeeds.
+     */
+    fun replaceProjectContents(id: String, input: InputStream): Project {
+        val project = find(id) ?: throw IOException("Project does not exist or is incomplete")
+        val directory = project.blendFile.parentFile
+        val temporaryFile = File(directory, "project.blend.saving")
+        val backupFile = File(directory, "project.blend.previous")
+
+        try {
+            if (temporaryFile.exists() && !temporaryFile.delete()) {
+                throw IOException("Could not clear interrupted save staging file")
+            }
+            if (backupFile.exists() && !backupFile.delete()) {
+                throw IOException("Could not clear previous save recovery file")
+            }
+
+            FileOutputStream(temporaryFile).use { output ->
+                input.use { source -> source.copyTo(output) }
+                output.flush()
+                output.fd.sync()
+            }
+            if (!temporaryFile.isFile || temporaryFile.length() == 0L) {
+                throw IOException("Refusing to replace project with an empty file")
+            }
+
+            if (!project.blendFile.renameTo(backupFile)) {
+                throw IOException("Could not protect the last known-good project")
+            }
+            if (!temporaryFile.renameTo(project.blendFile)) {
+                if (!backupFile.renameTo(project.blendFile)) {
+                    throw IOException("Save failed; previous project remains in recovery file")
+                }
+                throw IOException("Could not commit the staged project")
+            }
+
+            if (backupFile.exists()) backupFile.delete()
+            return project
+        } finally {
+            if (temporaryFile.exists()) temporaryFile.delete()
+            if (!project.blendFile.exists() && backupFile.exists()) {
+                backupFile.renameTo(project.blendFile)
+            }
+        }
+    }
+
     fun find(id: String): Project? {
         val parsedId = try {
             UUID.fromString(id).toString()
