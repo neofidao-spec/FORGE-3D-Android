@@ -49,6 +49,14 @@ The six JNI symbols verified in `libblender.so` are:
 3. **The current app shell is a separate Android application.** Its application ID is `app.forge3d`, while the Blender candidate is `org.blender.blender`. The shell APK cannot simply load the candidate APK as a native library. The intended product must converge on one application and one Blender-owned native rendering surface. The first integration should patch the upstream `BlenderActivity` with a minimal FORGE control overlay; a separate Activity or app handoff is not an acceptable editor architecture.
 4. **Save/Open are not implemented in the native FCP dispatcher.** The command queue types exist, but the Blender-side dispatcher currently returns `COMMAND_NOT_IMPLEMENTED` for those commands. Do not expose these actions as functional until their Blender file APIs and SAF document staging are implemented and tested.
 
+## Current follow-up
+
+A minimal FORGE control overlay has since been added to the pinned Blender
+Activity patch. It exposes scene sync, object selection, a small X translation,
+Undo, and Redo through the existing JNI queue. Patcher regression tests pass.
+The full Blender build for that change is pending; this artifact audit does not
+claim the new overlay has compiled or run.
+
 ## Explicitly not proven
 
 - Installation or launch on a physical Redmi Note 13.
