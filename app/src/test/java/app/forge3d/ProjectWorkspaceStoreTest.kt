@@ -3,6 +3,8 @@ package app.forge3d
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.file.Files
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -20,6 +22,20 @@ class ProjectWorkspaceStoreTest {
             assertEquals("scene.blend", first.displayName)
             assertEquals(blendBytes(1, 2, 3).toList(), first.blendFile.readBytes().toList())
             assertEquals(blendBytes(4, 5, 6).toList(), second.blendFile.readBytes().toList())
+        }
+    }
+
+    @Test
+    fun acceptsGzipCompressedBlenderProjectsWithoutChangingStoredBytes() {
+        withStore { store ->
+            val original = blendBytes(8, 6, 4, 2)
+            val compressedOutput = ByteArrayOutputStream()
+            GZIPOutputStream(compressedOutput).use { it.write(original) }
+            val compressed = compressedOutput.toByteArray()
+
+            val imported = store.importBlend("compressed.blend", ByteArrayInputStream(compressed))
+            assertEquals(compressed.toList(), imported.blendFile.readBytes().toList())
+            assertEquals(imported.id, store.find(imported.id)?.id)
         }
     }
 
