@@ -126,9 +126,17 @@ internal class ProjectWorkspaceStore(private val root: File) {
         val directory = File(root, parsedId)
         val metadataFile = File(directory, "project.properties")
         val blendFile = File(directory, "project.blend")
-        if (!metadataFile.isFile || !blendFile.isFile || blendFile.length() == 0L) return null
+        val backupFile = File(directory, "project.blend.previous")
+        if (!metadataFile.isFile) return null
+
+        // Recover a save interrupted after the old project was moved aside.
+        if (!blendFile.isFile && backupFile.isFile && !backupFile.renameTo(blendFile)) {
+            return null
+        }
+        if (!blendFile.isFile) return null
 
         return try {
+            validateBlendHeader(blendFile)
             val properties = Properties()
             metadataFile.inputStream().use { input -> properties.load(input) }
             val storedId = properties.getProperty("id") ?: return null
