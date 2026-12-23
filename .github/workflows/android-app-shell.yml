@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-shell-${{ github.workflow }}-${{ github.ref }}
+  group: android-shell-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
