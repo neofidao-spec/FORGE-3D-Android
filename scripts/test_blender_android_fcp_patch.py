@@ -96,6 +96,7 @@ def main() -> int:
         assert operator_source.is_file()
         operator_text = operator_source.read_text(encoding="utf-8")
         assert "OPTYPE_REGISTER | OPTYPE_UNDO" in operator_text
+        assert '#include "ED_screen.hh"' in operator_text
         assert "RNA_property_float_get_array" in operator_text
         assert "target->rotmode = ROT_MODE_XYZ" in operator_text
         assert "DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM)" in operator_text
