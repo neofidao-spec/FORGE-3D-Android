@@ -1092,8 +1092,9 @@ def main() -> int:
         (bridge_check, "ED_OT_redo", 1),
         (bridge_check, "snapshotRefreshed", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
-        (java_text, "nativeRequestSceneSnapshot();", 2),
+        (java_text, "nativeRequestSceneSnapshot();", 3),
         (java_text, "nativePollSceneSnapshot();", 2),
+        (java_text, "forgeInstallOverlay();", 1),
         (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
     ]
     for content, needle, expected in checks:
