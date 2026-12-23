@@ -368,6 +368,19 @@ static bool forge_set_object_transform(blender::bContext *context,
   return target->rotmode == blender::ROT_MODE_XYZ;
 }
 
+static bool forge_run_undo_redo(blender::bContext *context, const bool redo)
+{
+  if (context == nullptr || blender::CTX_wm_manager(context) == nullptr ||
+      blender::CTX_wm_window(context) == nullptr ||
+      blender::CTX_wm_screen(context) == nullptr) return false;
+  const char *operator_id = redo ? "ED_OT_redo" : "ED_OT_undo";
+  const blender::wmOperatorStatus status = blender::WM_operator_name_call(
+      context, operator_id, blender::wm::OpCallContext::ExecDefault, nullptr, nullptr);
+  if (status != blender::OPERATOR_FINISHED) return false;
+  const std::string snapshot = forge_snapshot_json("00000000-0000-4000-8000-000000000000", context);
+  return snapshot.find("\"status\":\"SUCCEEDED\"") != std::string::npos;
+}
+
 static void forge_drain_commands(blender::bContext *context)
 {
   std::shared_ptr<forge::bridge::CommandQueue> queue;
@@ -399,6 +412,18 @@ static void forge_drain_commands(blender::bContext *context)
             "\",\"status\":\"" + (applied ? "SUCCEEDED" : "FAILED") +
             "\",\"error\":" +
             (applied ? "null" : "\"STALE_OR_READ_ONLY_OBJECT\"") + "}");
+      }
+      else if (std::holds_alternative<forge::bridge::Undo>(request.command) ||
+               std::holds_alternative<forge::bridge::Redo>(request.command)) {
+        const bool redo = std::holds_alternative<forge::bridge::Redo>(request.command);
+        const bool completed = forge_run_undo_redo(context, redo);
+        forge_publish_result(
+            "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+            "\",\"status\":\"" + (completed ? "SUCCEEDED" : "FAILED") +
+            "\",\"error\":" +
+            (completed ? "null" : (redo ? "\"REDO_UNAVAILABLE_OR_CANCELLED\""
+                                        : "\"UNDO_UNAVAILABLE_OR_CANCELLED\"")) +
+            ",\"snapshotRefreshed\":" + (completed ? "true" : "false") + "}");
       }
       else {
         forge_publish_result(
@@ -537,6 +562,39 @@ Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform(JNIEnv *env,
     return 1;
   }
   return -static_cast<jint>(status) - 1;
+}
+
+static jint forge_enqueue_history_command(forge::bridge::Command command)
+{
+  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+  if (!g_forge_queue) return 0;
+  if (g_forge_outstanding >= kForgeMaxOutstanding) return -8;
+  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) return -7;
+  forge::bridge::Request request;
+  request.sequence = ++g_forge_sequence;
+  char request_id[37];
+  std::snprintf(request_id, sizeof(request_id), "00000000-0000-4000-8000-%012llx",
+                static_cast<unsigned long long>(request.sequence));
+  request.request_id = request_id;
+  request.command = std::move(command);
+  const auto status = g_forge_queue->enqueue(std::move(request));
+  if (status == forge::bridge::EnqueueStatus::Accepted) {
+    ++g_forge_outstanding;
+    return 1;
+  }
+  return -static_cast<jint>(status) - 1;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeUndo(JNIEnv * /*env*/, jobject /*thiz*/)
+{
+  return forge_enqueue_history_command(forge::bridge::Undo{});
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeRedo(JNIEnv * /*env*/, jobject /*thiz*/)
+{
+  return forge_enqueue_history_command(forge::bridge::Redo{});
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -796,7 +854,7 @@ def main() -> int:
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
                  '  private native int nativeSelectObject(String objectId);\n  private native int nativeSetObjectTransform(String objectId, float[] location, float[] rotationEuler, float[] scale);\n'
-                 '  private native String nativePollSceneSnapshot();\n',
+                 '  private native int nativeUndo();\n  private native int nativeRedo();\n  private native String nativePollSceneSnapshot();\n',
                  "Java native declarations")
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
                  "Java diagnostic fields")
@@ -826,6 +884,11 @@ def main() -> int:
         (object_ops.read_text(encoding="utf-8"), "WM_operatortype_append(OBJECT_OT_forge_set_transform);", 1),
         (object_cmake.read_text(encoding="utf-8"), "  forge_object_transform.cc", 1),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform", 1),
+        (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeUndo", 1),
+        (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeRedo", 1),
+        (bridge_check, "ED_OT_undo", 1),
+        (bridge_check, "ED_OT_redo", 1),
+        (bridge_check, "snapshotRefreshed", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 2),
         (java_text, "nativePollSceneSnapshot();", 2),
