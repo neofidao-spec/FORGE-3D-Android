@@ -119,26 +119,54 @@ class MainActivity : Activity() {
     }
 
     private fun importProject(uri: Uri) {
-        val displayName = queryDisplayName(uri) ?: "project.blend"
+        val displayName = queryDisplayName(uri)?.takeIf { it.isNotBlank() } ?: "project.blend"
         if (!displayName.endsWith(".blend", ignoreCase = true)) {
-            showStatus("Unsupported file: choose a genuine .blend project.")
+            showStatus("Unsupported file: choose a .blend project.")
             return
         }
-        val workspace = File(filesDir, "projects").apply { mkdirs() }
+
+        val workspace = File(filesDir, "projects")
+        if (!workspace.isDirectory && !workspace.mkdirs()) {
+            throw IOException("Could not create the private project workspace")
+        }
+
         val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(120)
+            .ifBlank { "project.blend" }
         val destination = File(workspace, safeName)
-        val temporary = File(workspace, "$safeName.importing")
+        val temporary = File(workspace, "${safeName}.importing")
+        val backup = File(workspace, "${safeName}.previous")
 
         try {
+            if (temporary.exists() && !temporary.delete()) {
+                throw IOException("Could not clear an interrupted import file")
+            }
+
             contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(temporary).use { output -> input.copyTo(output) }
+                FileOutputStream(temporary).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                    output.fd.sync()
+                }
             } ?: throw IOException("Provider returned no readable stream")
 
-            if (temporary.length() == 0L) throw IOException("Selected project is empty")
-            if (destination.exists() && !destination.delete()) {
-                throw IOException("Could not replace the previous working copy")
+            if (!temporary.isFile || temporary.length() == 0L) {
+                throw IOException("Selected project is empty or could not be staged")
             }
+
+            // Preserve the previous working copy until the new copy is safely in place.
+            if (backup.exists() && !backup.delete()) {
+                throw IOException("Could not clear a previous recovery file")
+            }
+            val hadPrevious = destination.exists()
+            if (hadPrevious && !destination.renameTo(backup)) {
+                throw IOException("Could not protect the previous working copy")
+            }
+
             if (!temporary.renameTo(destination)) {
+                if (hadPrevious && backup.exists() && !backup.renameTo(destination)) {
+                    throw IOException("Import failed and the previous copy needs recovery")
+                }
                 throw IOException("Could not finalize the private working copy")
             }
 
@@ -148,11 +176,16 @@ class MainActivity : Activity() {
                 .apply()
             projectName.text = destination.name
             showStatus(
-                "Imported ${destination.length()} bytes to private workspace. " +
-                    "The file is staged only; scene editing and Blender round-trip are not available yet."
+                "Staged ${destination.length()} bytes in private storage. " +
+                    "Blender parsing, scene editing, and round-trip verification are not available yet."
             )
+
+            // The new copy is now committed; backup cleanup is best-effort.
+            if (backup.exists()) backup.delete()
         } finally {
             if (temporary.exists()) temporary.delete()
+            // Recover the previous copy if a failure happened between the two renames.
+            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
         }
     }
 
