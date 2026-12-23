@@ -90,6 +90,12 @@ def main() -> int:
         assert "nativeSelectObject(String objectId)" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         assert bridge_text.count("forge_set_object_transform") == 2
         assert "WM_operator_name_call" in bridge_text
+        assert "forge_run_undo_redo" in bridge_text
+        assert "Java_org_blender_blender_BlenderActivity_nativeUndo" in bridge_text
+        assert "Java_org_blender_blender_BlenderActivity_nativeRedo" in bridge_text
+        assert "UNDO_UNAVAILABLE_OR_CANCELLED" in bridge_text
+        assert "REDO_UNAVAILABLE_OR_CANCELLED" in bridge_text
+        assert "snapshotRefreshed" in bridge_text
         assert "OPERATOR_FINISHED" in bridge_text
         assert "target->id.lib != nullptr" in bridge_text
         operator_source = source / "source/blender/editors/object/forge_object_transform.cc"
