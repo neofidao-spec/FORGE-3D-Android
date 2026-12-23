@@ -366,7 +366,7 @@ static bool forge_set_object_transform(blender::bContext *context,
         std::abs(double(target->scale[i]) - scale[i]) > kTolerance) return false;
   }
   return target->rotmode == blender::ROT_MODE_XYZ;
-
+}
 
 static void forge_drain_commands(blender::bContext *context)
 {
@@ -738,16 +738,16 @@ def main() -> int:
             raise SystemExit("Refusing to overwrite a different forge_object_transform.cc")
     else:
         operator_source.write_text(FORGE_OPERATOR_SOURCE, encoding="utf-8")
-    replace_once(object_ops, '  WM_operatortype_append(OBJECT_OT_transform_apply);\\n',
-                 '  WM_operatortype_append(OBJECT_OT_transform_apply);\\n'
-                 '  WM_operatortype_append(OBJECT_OT_forge_set_transform);\\n',
+    replace_once(object_ops, '  WM_operatortype_append(OBJECT_OT_transform_apply);\n',
+                 '  WM_operatortype_append(OBJECT_OT_transform_apply);\n'
+                 '  WM_operatortype_append(OBJECT_OT_forge_set_transform);\n',
                  "FORGE transform operator registration")
-    replace_once(object_intern, 'void OBJECT_OT_transform_apply(wmOperatorType *ot);\\n',
-                 'void OBJECT_OT_transform_apply(wmOperatorType *ot);\\n'
-                 'void OBJECT_OT_forge_set_transform(wmOperatorType *ot);\\n',
+    replace_once(object_intern, 'void OBJECT_OT_transform_apply(wmOperatorType *ot);\n',
+                 'void OBJECT_OT_transform_apply(wmOperatorType *ot);\n'
+                 'void OBJECT_OT_forge_set_transform(wmOperatorType *ot);\n',
                  "FORGE transform operator declaration")
-    replace_once(object_cmake, '  object_transform.cc\\n',
-                 '  object_transform.cc\\n  forge_object_transform.cc\\n',
+    replace_once(object_cmake, '  object_transform.cc\n',
+                 '  object_transform.cc\n  forge_object_transform.cc\n',
                  "FORGE transform editor target")
 
     expected_header = queue_source.read_bytes()
