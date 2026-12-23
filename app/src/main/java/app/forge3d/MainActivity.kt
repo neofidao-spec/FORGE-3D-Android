@@ -10,7 +10,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 
 /**
@@ -23,10 +22,12 @@ import java.io.IOException
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var projectName: TextView
-    private var activeProject: File? = null
+    private lateinit var projectStore: ProjectWorkspaceStore
+    private var activeProject: ProjectWorkspaceStore.Project? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        projectStore = ProjectWorkspaceStore(File(filesDir, "projects"))
         buildWorkspace()
         restoreLastProject()
     }
@@ -78,7 +79,7 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
             putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/x-blender"))
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivityForResult(intent, REQUEST_OPEN)
     }
@@ -93,7 +94,7 @@ class MainActivity : Activity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "application/octet-stream"
             putExtra(Intent.EXTRA_TITLE, current.name)
-            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         startActivityForResult(intent, REQUEST_SAVE_AS)
     }
@@ -105,10 +106,6 @@ class MainActivity : Activity() {
         val uri = data?.data ?: return
 
         try {
-            val flags = data.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            if (flags != 0) contentResolver.takePersistableUriPermission(uri, flags)
-
             when (requestCode) {
                 REQUEST_OPEN -> importProject(uri)
                 REQUEST_SAVE_AS -> exportProject(uri)
@@ -119,78 +116,24 @@ class MainActivity : Activity() {
     }
 
     private fun importProject(uri: Uri) {
-        val displayName = queryDisplayName(uri)?.takeIf { it.isNotBlank() } ?: "project.blend"
-        if (!displayName.endsWith(".blend", ignoreCase = true)) {
-            showStatus("Unsupported file: choose a .blend project.")
-            return
-        }
+        val displayName = queryDisplayName(uri) ?: "project.blend"
+        val input = contentResolver.openInputStream(uri)
+            ?: throw IOException("Provider returned no readable stream")
+        val project = input.use { projectStore.importBlend(displayName, it) }
 
-        val workspace = File(filesDir, "projects")
-        if (!workspace.isDirectory && !workspace.mkdirs()) {
-            throw IOException("Could not create the private project workspace")
-        }
-
-        val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            .take(120)
-            .ifBlank { "project.blend" }
-        val destination = File(workspace, safeName)
-        val temporary = File(workspace, "${safeName}.importing")
-        val backup = File(workspace, "${safeName}.previous")
-
-        try {
-            if (temporary.exists() && !temporary.delete()) {
-                throw IOException("Could not clear an interrupted import file")
-            }
-
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(temporary).use { output ->
-                    input.copyTo(output)
-                    output.flush()
-                    output.fd.sync()
-                }
-            } ?: throw IOException("Provider returned no readable stream")
-
-            if (!temporary.isFile || temporary.length() == 0L) {
-                throw IOException("Selected project is empty or could not be staged")
-            }
-
-            // Preserve the previous working copy until the new copy is safely in place.
-            if (backup.exists() && !backup.delete()) {
-                throw IOException("Could not clear a previous recovery file")
-            }
-            val hadPrevious = destination.exists()
-            if (hadPrevious && !destination.renameTo(backup)) {
-                throw IOException("Could not protect the previous working copy")
-            }
-
-            if (!temporary.renameTo(destination)) {
-                if (hadPrevious && backup.exists() && !backup.renameTo(destination)) {
-                    throw IOException("Import failed and the previous copy needs recovery")
-                }
-                throw IOException("Could not finalize the private working copy")
-            }
-
-            activeProject = destination
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString(KEY_LAST_PROJECT, destination.name)
-                .apply()
-            projectName.text = destination.name
-            showStatus(
-                "Staged ${destination.length()} bytes in private storage. " +
-                    "Blender parsing, scene editing, and round-trip verification are not available yet."
-            )
-
-            // The new copy is now committed; backup cleanup is best-effort.
-            if (backup.exists()) backup.delete()
-        } finally {
-            if (temporary.exists()) temporary.delete()
-            // Recover the previous copy if a failure happened between the two renames.
-            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
-        }
+        activeProject = project
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_LAST_PROJECT_ID, project.id)
+            .apply()
+        projectName.text = project.displayName
+        showStatus(
+            "Staged ${project.blendFile.length()} bytes in private storage. " +
+                "Blender parsing, scene editing, and round-trip verification are not available yet."
+        )
     }
 
     private fun exportProject(uri: Uri) {
-        val source = activeProject ?: throw IOException("No active project")
+        val source = activeProject?.blendFile ?: throw IOException("No active project")
         contentResolver.openOutputStream(uri, "wt")?.use { output ->
             source.inputStream().use { input -> input.copyTo(output) }
         } ?: throw IOException("Provider returned no writable stream")
@@ -198,12 +141,18 @@ class MainActivity : Activity() {
     }
 
     private fun restoreLastProject() {
-        val name = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LAST_PROJECT, null) ?: return
-        val candidate = File(File(filesDir, "projects"), name)
-        if (candidate.isFile) {
-            activeProject = candidate
-            projectName.text = candidate.name
-            showStatus("Restored private working copy. Blender runtime is not connected.")
+        val id = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getString(KEY_LAST_PROJECT_ID, null) ?: return
+        val project = projectStore.find(id)
+        if (project != null) {
+            activeProject = project
+            projectName.text = project.displayName
+            showStatus("Restored private project workspace. Blender runtime is not connected.")
+        } else {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .remove(KEY_LAST_PROJECT_ID)
+                .apply()
+            showStatus("The previous project workspace is missing or incomplete. Open the file again.")
         }
     }
 
@@ -251,6 +200,6 @@ class MainActivity : Activity() {
         private const val REQUEST_OPEN = 4101
         private const val REQUEST_SAVE_AS = 4102
         private const val PREFS = "forge_workspace"
-        private const val KEY_LAST_PROJECT = "last_project_name"
+        private const val KEY_LAST_PROJECT_ID = "last_project_id"
     }
 }
