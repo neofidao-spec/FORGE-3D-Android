@@ -18,6 +18,21 @@ fun main() {
         ) == "INVALID_ARGUMENT",
     )
 
+    // Undo/Redo are intentionally payload-free FCP commands. Validate both
+    // the command and their complete request envelopes before JNI transport.
+    check(ForgeCommandValidator.validate(ForgeCommand.Undo) == null)
+    check(ForgeCommandValidator.validate(ForgeCommand.Redo) == null)
+    check(
+        ForgeRequestValidator.validate(
+            ForgeRequest(requestId = validId, sequence = 2L, command = ForgeCommand.Undo),
+        ) == null,
+    )
+    check(
+        ForgeRequestValidator.validate(
+            ForgeRequest(requestId = validId, sequence = 3L, command = ForgeCommand.Redo),
+        ) == null,
+    )
+
     check(ForgeCommandValidator.validate(ForgeCommand.SelectObject("Cube")) == null)
     check(ForgeCommandValidator.validate(ForgeCommand.SelectObject(" ")) == "INVALID_ARGUMENT")
 
