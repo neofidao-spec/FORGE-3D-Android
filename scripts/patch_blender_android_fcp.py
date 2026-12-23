@@ -336,14 +336,14 @@ static bool forge_set_object_transform(blender::bContext *context,
   target->loc[0] = static_cast<float>(transform.location.x);
   target->loc[1] = static_cast<float>(transform.location.y);
   target->loc[2] = static_cast<float>(transform.location.z);
-  target->rotmode = ROT_MODE_XYZ;
+  target->rotmode = blender::ROT_MODE_XYZ;
   target->rot[0] = static_cast<float>(transform.rotation_euler.x);
   target->rot[1] = static_cast<float>(transform.rotation_euler.y);
   target->rot[2] = static_cast<float>(transform.rotation_euler.z);
   target->scale[0] = static_cast<float>(transform.scale.x);
   target->scale[1] = static_cast<float>(transform.scale.y);
   target->scale[2] = static_cast<float>(transform.scale.z);
-  blender::DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM);
+  blender::DEG_id_tag_update(&target->id, blender::ID_RECALC_TRANSFORM);
   return true;
 }
 
