@@ -13,20 +13,20 @@ class ProjectWorkspaceStoreTest {
     @Test
     fun importsSameDisplayNameIntoDistinctProjectIds() {
         withStore { store ->
-            val first = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(1, 2, 3)))
-            val second = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(4, 5, 6)))
+            val first = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(1, 2, 3)))
+            val second = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(4, 5, 6)))
 
             assertNotEquals(first.id, second.id)
             assertEquals("scene.blend", first.displayName)
-            assertEquals(byteArrayOf(1, 2, 3).toList(), first.blendFile.readBytes().toList())
-            assertEquals(byteArrayOf(4, 5, 6).toList(), second.blendFile.readBytes().toList())
+            assertEquals(blendBytes(1, 2, 3).toList(), first.blendFile.readBytes().toList())
+            assertEquals(blendBytes(4, 5, 6).toList(), second.blendFile.readBytes().toList())
         }
     }
 
     @Test
     fun restoresProjectFromOpaqueId() {
         withStore { store ->
-            val imported = store.importBlend("My Scene.blend", ByteArrayInputStream(byteArrayOf(7)))
+            val imported = store.importBlend("My Scene.blend", ByteArrayInputStream(blendBytes(7)))
             val restored = store.find(imported.id)
 
             assertEquals(imported.id, restored?.id)
@@ -39,7 +39,7 @@ class ProjectWorkspaceStoreTest {
     fun rejectsNonBlendAndEmptyDocuments() {
         withStore { store ->
             try {
-                store.importBlend("notes.txt", ByteArrayInputStream(byteArrayOf(1)))
+                store.importBlend("notes.txt", ByteArrayInputStream(blendBytes(1)))
                 throw AssertionError("Expected non-blend document to be rejected")
             } catch (_: java.io.IOException) {
                 // Expected.
@@ -47,6 +47,12 @@ class ProjectWorkspaceStoreTest {
             try {
                 store.importBlend("empty.blend", ByteArrayInputStream(byteArrayOf()))
                 throw AssertionError("Expected empty document to be rejected")
+            } catch (_: java.io.IOException) {
+                // Expected.
+            }
+            try {
+                store.importBlend("renamed-image.blend", ByteArrayInputStream("not a blend".toByteArray()))
+                throw AssertionError("Expected invalid Blender header to be rejected")
             } catch (_: java.io.IOException) {
                 // Expected.
             }
@@ -68,7 +74,7 @@ class ProjectWorkspaceStoreTest {
         withStore { store ->
             val imported = store.importBlend(
                 "../../outside.blend",
-                ByteArrayInputStream(byteArrayOf(9, 8))
+                ByteArrayInputStream(blendBytes(9, 8))
             )
             assertEquals("outside.blend", imported.displayName)
             assertTrue(imported.blendFile.canonicalPath.startsWith(storeRoot.canonicalPath))
@@ -78,7 +84,7 @@ class ProjectWorkspaceStoreTest {
     @Test
     fun rejectsProjectWhenMetadataIdentityDoesNotMatchDirectory() {
         withStore { store ->
-            val imported = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(1)))
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(1)))
             val metadata = File(imported.blendFile.parentFile, "project.properties")
             metadata.writeText("id=00000000-0000-0000-0000-000000000000\\ndisplayName=scene.blend\\n")
             assertNull(store.find(imported.id))
@@ -92,12 +98,12 @@ class ProjectWorkspaceStoreTest {
             val imported = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(1, 2)))
             val saved = store.replaceProjectContents(
                 imported.id,
-                ByteArrayInputStream(byteArrayOf(7, 8, 9))
+                ByteArrayInputStream(blendBytes(7, 8, 9))
             )
 
             assertEquals(imported.id, saved.id)
             assertEquals(imported.displayName, saved.displayName)
-            assertEquals(byteArrayOf(7, 8, 9).toList(), saved.blendFile.readBytes().toList())
+            assertEquals(blendBytes(7, 8, 9).toList(), saved.blendFile.readBytes().toList())
             assertNull(File(saved.blendFile.parentFile, "project.blend.previous").takeIf { it.exists() })
         }
     }
@@ -105,7 +111,7 @@ class ProjectWorkspaceStoreTest {
     @Test
     fun refusesEmptyReplacementAndPreservesLastKnownGoodProject() {
         withStore { store ->
-            val imported = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(3, 4, 5)))
+            val imported = store.importBlend("scene.blend", ByteArrayInputStream(blendBytes(3, 4, 5)))
             try {
                 store.replaceProjectContents(imported.id, ByteArrayInputStream(byteArrayOf()))
                 throw AssertionError("Expected empty replacement to be rejected")
@@ -113,10 +119,13 @@ class ProjectWorkspaceStoreTest {
                 // Expected.
             }
 
-            assertEquals(byteArrayOf(3, 4, 5).toList(), imported.blendFile.readBytes().toList())
+            assertEquals(blendBytes(3, 4, 5).toList(), imported.blendFile.readBytes().toList())
             assertTrue(store.find(imported.id) != null)
         }
     }
+
+    private fun blendBytes(vararg payload: Int): ByteArray =
+        "BLENDER-v400".toByteArray(Charsets.US_ASCII) + payload.map { it.toByte() }.toByteArray()
 
     private lateinit var storeRoot: File
 
