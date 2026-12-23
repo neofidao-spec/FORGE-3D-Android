@@ -66,3 +66,7 @@ Every implementation change should include:
 - explicit notes for known limitations and regressions.
 
 Do not mark a feature complete because its screen exists. It is complete only when the user flow works and its failure states are handled.
+
+## Blender Android runtime verification
+
+See [the runtime artifact audit](docs/ANDROID_RUNTIME_ARTIFACT_AUDIT.md) for the verified ARM64 candidate, exported FCP JNI symbols, and remaining device/storage integration gates. Static APK verification is not a physical-device certification.
