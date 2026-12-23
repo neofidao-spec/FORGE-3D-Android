@@ -14,6 +14,9 @@ import java.util.UUID
  * This class stages bytes only; it does not parse or validate Blender contents.
  */
 internal class ProjectWorkspaceStore(private val root: File) {
+    private companion object {
+        const val BLEND_HEADER_SIZE = 12
+    }
     data class Project(
         val id: String,
         val displayName: String,
@@ -41,9 +44,7 @@ internal class ProjectWorkspaceStore(private val root: File) {
                 output.flush()
                 output.fd.sync()
             }
-            if (!temporaryFile.isFile || temporaryFile.length() == 0L) {
-                throw IOException("Selected project is empty")
-            }
+            validateBlendHeader(temporaryFile)
             if (!temporaryFile.renameTo(stagedFile)) {
                 throw IOException("Could not commit staged project file")
             }
@@ -94,9 +95,7 @@ internal class ProjectWorkspaceStore(private val root: File) {
                 output.flush()
                 output.fd.sync()
             }
-            if (!temporaryFile.isFile || temporaryFile.length() == 0L) {
-                throw IOException("Refusing to replace project with an empty file")
-            }
+            validateBlendHeader(temporaryFile)
 
             if (!project.blendFile.renameTo(backupFile)) {
                 throw IOException("Could not protect the last known-good project")
@@ -140,6 +139,38 @@ internal class ProjectWorkspaceStore(private val root: File) {
             Project(parsedId, displayName, blendFile)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * Checks Blender's fixed 12-byte file signature before accepting a staged
+     * document. This rejects renamed arbitrary files; it is not a full parser or
+     * a guarantee that Blender can read the complete project payload.
+     */
+    private fun validateBlendHeader(file: File) {
+        if (!file.isFile || file.length() < BLEND_HEADER_SIZE) {
+            throw IOException("Document is too small to contain a Blender project header")
+        }
+        val header = ByteArray(BLEND_HEADER_SIZE)
+        file.inputStream().use { input ->
+            var offset = 0
+            while (offset < header.size) {
+                val count = input.read(header, offset, header.size - offset)
+                if (count < 0) throw IOException("Incomplete Blender project header")
+                offset += count
+            }
+        }
+
+        val signature = String(header, 0, 7, Charsets.US_ASCII)
+        val pointerSize = header[7].toInt().toChar()
+        val byteOrder = header[8].toInt().toChar()
+        val version = header.sliceArray(9..11)
+        if (signature != "BLENDER" ||
+            pointerSize !in charArrayOf('_', '-') ||
+            byteOrder !in charArrayOf('v', 'V') ||
+            version.any { it.toInt().toChar() !in '0'..'9' }
+        ) {
+            throw IOException("Selected document does not have a valid Blender .blend header")
         }
     }
 
