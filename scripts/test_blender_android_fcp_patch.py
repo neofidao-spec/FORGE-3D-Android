@@ -83,6 +83,11 @@ def main() -> int:
         assert "requested_uid > (UINT64_MAX" in bridge.read_text(encoding="utf-8")
         assert "Java_org_blender_blender_BlenderActivity_nativeSelectObject" in bridge.read_text(encoding="utf-8")
         assert "nativeSelectObject(String objectId)" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
+        assert "forge_set_object_transform" in bridge_text
+        assert "DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM)" in bridge_text
+        assert "target->rotmode = ROT_MODE_XYZ" in bridge_text
+        assert "target->id.lib != nullptr" in bridge_text
+        assert "nativeSetObjectTransform(String objectId, float[] location" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
         assert "std::isfinite(value)" in bridge_text
