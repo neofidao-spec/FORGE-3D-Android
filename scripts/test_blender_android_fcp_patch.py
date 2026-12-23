@@ -84,8 +84,8 @@ def main() -> int:
         assert "Java_org_blender_blender_BlenderActivity_nativeSelectObject" in bridge.read_text(encoding="utf-8")
         assert "nativeSelectObject(String objectId)" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         assert bridge_text.count("forge_set_object_transform") == 2
-        assert "blender::DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM)" in bridge_text
-        assert "target->rotmode = ROT_MODE_XYZ" in bridge_text
+        assert "blender::DEG_id_tag_update(&target->id, blender::ID_RECALC_TRANSFORM)" in bridge_text
+        assert "target->rotmode = blender::ROT_MODE_XYZ" in bridge_text
         assert "target->id.lib != nullptr" in bridge_text
         assert "nativeSetObjectTransform(String objectId, float[] location" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         bridge_text = bridge.read_text(encoding="utf-8")
