@@ -747,7 +747,7 @@ def main() -> int:
                  'void OBJECT_OT_forge_set_transform(wmOperatorType *ot);\n',
                  "FORGE transform operator declaration")
     replace_once(object_cmake, '  object_transform.cc\n',
-                 '  object_transform.cc\n  forge_object_transform.cc\n',
+                 '  forge_object_transform.cc\n',
                  "FORGE transform editor target")
 
     expected_header = queue_source.read_bytes()
@@ -810,6 +810,9 @@ def main() -> int:
     java_text = java.read_text(encoding="utf-8")
     bridge_check = bridge_source.read_text(encoding="utf-8")
     cmake_text = cmake.read_text(encoding="utf-8")
+    object_sources = object_cmake.read_text(encoding="utf-8")
+    if object_sources.count("  object_transform.cc\n") != 1 or object_sources.count("  forge_object_transform.cc\n") != 1:
+        raise SystemExit("FORGE object editor CMake sources must contain each transform source exactly once")
     checks = [
         (cpp_text, "blender::FORGE_android_bridge_ensure(g_context);", 1),
         (cpp_text, "blender::FORGE_android_bridge_drain(g_context);", 1),
