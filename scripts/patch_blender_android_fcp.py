@@ -879,7 +879,7 @@ def main() -> int:
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
         (bridge_check, "forge_set_object_transform", 2),
-        (bridge_check, "WM_operator_name_call", 1),
+        (bridge_check, "WM_operator_name_call", 2),
         (operator_source.read_text(encoding="utf-8"), "OPTYPE_REGISTER | OPTYPE_UNDO", 1),
         (object_ops.read_text(encoding="utf-8"), "WM_operatortype_append(OBJECT_OT_forge_set_transform);", 1),
         (object_cmake.read_text(encoding="utf-8"), "  forge_object_transform.cc", 1),
