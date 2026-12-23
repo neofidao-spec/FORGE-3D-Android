@@ -72,6 +72,22 @@ def main() -> int:
         bridge = source / "source/creator/forge_android_bridge.cc"
         assert bridge.is_file()
         assert "forge_snapshot_json" in bridge.read_text(encoding="utf-8")
+        assert "forge_select_object" in bridge.read_text(encoding="utf-8")
+        bridge_text = bridge.read_text(encoding="utf-8")
+        assert ('{' + chr(92) + '"protocolVersion') in bridge_text
+        assert ('{' + chr(92) * 2 + '"protocolVersion') not in bridge_text
+        assert "BKE_view_layer_base_deselect_all(*bmain, scene, view_layer)" in bridge.read_text(encoding="utf-8")
+        assert "BKE_view_layer_base_select_and_set_active(view_layer, target)" in bridge.read_text(encoding="utf-8")
+        assert "BASE_SELECTABLE" in bridge.read_text(encoding="utf-8")
+        assert "OBJECT_NOT_SELECTABLE_OR_NOT_FOUND" in bridge.read_text(encoding="utf-8")
+        assert "requested_uid > (UINT64_MAX" in bridge.read_text(encoding="utf-8")
+        assert "Java_org_blender_blender_BlenderActivity_nativeSelectObject" in bridge.read_text(encoding="utf-8")
+        assert "nativeSelectObject(String objectId)" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
+        assert bridge_text.count("forge_set_object_transform") == 2
+        assert "blender::DEG_id_tag_update(&target->id, blender::ID_RECALC_TRANSFORM)" in bridge_text
+        assert "target->rotmode = blender::ROT_MODE_XYZ" in bridge_text
+        assert "target->id.lib != nullptr" in bridge_text
+        assert "nativeSetObjectTransform(String objectId, float[] location" in (source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java").read_text(encoding="utf-8")
         bridge_text = bridge.read_text(encoding="utf-8")
         assert "#include <cmath>" in bridge_text
         assert "std::isfinite(value)" in bridge_text
