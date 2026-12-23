@@ -271,6 +271,38 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
   return out;
 }
 
+static bool forge_select_object(blender::bContext *context, const std::string &object_id)
+{
+  if (context == nullptr || object_id.size() < 4 || object_id.compare(0, 3, "ob:") != 0) return false;
+  std::uint64_t requested_uid = 0;
+  for (std::size_t i = 3; i < object_id.size(); ++i) {
+    const char c = object_id[i];
+    if (c < '0' || c > '9' ||
+        requested_uid > (UINT64_MAX - static_cast<std::uint64_t>(c - '0')) / 10) return false;
+    requested_uid = requested_uid * 10 + static_cast<std::uint64_t>(c - '0');
+  }
+  if (requested_uid == 0) return false;
+  blender::Main *bmain = blender::CTX_data_main(context);
+  blender::Scene *scene = blender::CTX_data_scene(context);
+  blender::ViewLayer *view_layer = blender::CTX_data_view_layer(context);
+  if (bmain == nullptr || scene == nullptr || view_layer == nullptr) return false;
+  blender::Base *target = nullptr;
+  const auto bases = view_layer->object_bases_array();
+  for (blender::Base *base : bases) {
+    blender::Object *object = base ? base->object : nullptr;
+    if (object == nullptr) continue;
+    blender::BKE_lib_libblock_session_uid_ensure(&object->id);
+    if (static_cast<std::uint64_t>(object->id.session_uid) == requested_uid) {
+      target = base;
+      break;
+    }
+  }
+  if (target == nullptr || (target->flag & blender::BASE_SELECTABLE) == 0) return false;
+  blender::BKE_view_layer_base_deselect_all(*bmain, scene, view_layer);
+  blender::BKE_view_layer_base_select_and_set_active(view_layer, target);
+  return (target->flag & blender::BASE_SELECTED) != 0 && view_layer->basact == target;
+}
+
 static void forge_drain_commands(blender::bContext *context)
 {
   std::shared_ptr<forge::bridge::CommandQueue> queue;
@@ -286,6 +318,14 @@ static void forge_drain_commands(blender::bContext *context)
     try {
       if (std::holds_alternative<forge::bridge::RequestSceneSnapshot>(request.command)) {
         forge_publish_result(forge_snapshot_json(request.request_id, context));
+      }
+      else if (const auto *select = std::get_if<forge::bridge::SelectObject>(&request.command)) {
+        const bool selected = forge_select_object(context, select->object_id);
+        forge_publish_result(
+            "{\\\"protocolVersion\\\":0,\\\"requestId\\\":\\\"" + request.request_id +
+            "\\\",\\\"status\\\":\\\"" + (selected ? "SUCCEEDED" : "FAILED") +
+            "\\\",\\\"error\\\":" +
+            (selected ? "null" : "\\\"OBJECT_NOT_SELECTABLE_OR_NOT_FOUND\\\"") + "}");
       }
       else {
         forge_publish_result(
@@ -343,6 +383,35 @@ Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*e
   request.sequence = sequence;
   request.command = forge::bridge::RequestSceneSnapshot{};
   const forge::bridge::EnqueueStatus status = g_forge_queue->enqueue(std::move(request));
+  if (status == forge::bridge::EnqueueStatus::Accepted) {
+    ++g_forge_outstanding;
+    return 1;
+  }
+  return -static_cast<jint>(status) - 1;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeSelectObject(JNIEnv *env,
+                                                            jobject /*thiz*/,
+                                                            jstring object_id)
+{
+  if (object_id == nullptr) return -1;
+  const char *chars = env->GetStringUTFChars(object_id, nullptr);
+  if (chars == nullptr) return -2;
+  const std::string id(chars);
+  env->ReleaseStringUTFChars(object_id, chars);
+  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+  if (!g_forge_queue) return 0;
+  if (g_forge_outstanding >= kForgeMaxOutstanding) return -8;
+  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) return -7;
+  forge::bridge::Request request;
+  request.sequence = ++g_forge_sequence;
+  char request_id[37];
+  std::snprintf(request_id, sizeof(request_id), "00000000-0000-4000-8000-%012llx",
+                static_cast<unsigned long long>(request.sequence));
+  request.request_id = request_id;
+  request.command = forge::bridge::SelectObject{id};
+  const auto status = g_forge_queue->enqueue(std::move(request));
   if (status == forge::bridge::EnqueueStatus::Accepted) {
     ++g_forge_outstanding;
     return 1;
@@ -499,6 +568,7 @@ def main() -> int:
     replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
+                 '  private native int nativeSelectObject(String objectId);\n'
                  '  private native String nativePollSceneSnapshot();\n',
                  "Java native declarations")
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
