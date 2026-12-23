@@ -15,7 +15,7 @@ FORGE 3D is a mobile-first 3D creation environment for Android. Its defining req
 
 ## Target device
 
-Initial validation target: Xiaomi Redmi Note 13 Pro 4G. The exact Android build, available memory, GPU driver, and thermal behavior must be recorded from the physical test device before setting compatibility guarantees.
+Initial validation target: Xiaomi Redmi Note 13. The exact model variant, Android build, available memory, GPU driver, and thermal behavior must be recorded from the physical test device before setting compatibility guarantees. Do not assume the Pro or 4G variant.
 
 ## Architecture direction
 
@@ -43,7 +43,7 @@ See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDRO
 
 ## Build status
 
-There is no Android application build yet. The first CI gate now compiles and tests the standalone C++ command queue with AddressSanitizer/UndefinedBehaviorSanitizer and validates the FCP JSON schema. This does not build Blender, Kotlin, or an APK. The workflow and its exact scope are documented in the open integration POC pull request.
+CI now produces an arm64-v8a Android Lite Blender runtime APK candidate from a pinned Android-port source revision, and runs native FCP contract tests. The latest verified candidate build completed successfully in GitHub Actions (run 51266108112). This is a build artifact and integration milestone—not proof of a finished FORGE Android application, working touch-first editor UI, reliable `.blend` round-trip, or Redmi Note 13 compatibility. The FCP native bridge currently has selection, transform, and Undo/Redo integration work under review; runtime behavior and UI invocation remain unverified on the target phone. Keep these gates open until an install-and-test record is available.
 
 ## Licensing
 
