@@ -618,26 +618,136 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
   return env->NewStringUTF(result.c_str());
 }
 '''
-JAVA_IMPORTS = "import android.os.Handler;\nimport android.os.Looper;\n"
+JAVA_IMPORTS = "import android.os.Handler;\\nimport android.os.Looper;\\n" +\n    "import android.graphics.Color;\\nimport android.graphics.drawable.GradientDrawable;\\n" +\n    "import android.view.Gravity;\\nimport android.widget.Button;\\n" +\n    "import android.widget.FrameLayout;\\nimport android.widget.LinearLayout;\\n" +\n    "import android.widget.TextView;\\nimport org.json.JSONArray;\\nimport org.json.JSONObject;\\n"
 JAVA_FIELDS = r'''
-  /* Temporary bridge diagnostics: exercise JNI -> owner-thread queue -> Blender snapshot. */
+  /* Minimal POC controls. This stays inside BlenderActivity so the native
+   * Blender surface remains the single rendering owner. */
   private final Handler forgeHandler = new Handler(Looper.getMainLooper());
   private int forgeRequestAttempts = 0;
   private int forgePollAttempts = 0;
+  private int forgePendingResults = 0;
+  private boolean forgeBusy = false;
+  private String forgePendingLabel = "";
+  private String forgePendingError = "";
+  private JSONObject forgeLatestSnapshot = null;
+  private LinearLayout forgePanel;
+  private TextView forgeStatus;
+
+  private void forgeSetStatus(String text) {
+    if (forgeStatus != null) {
+      forgeStatus.setText(text);
+    }
+    Log.i(TAG, "[FORGE-FCP] " + text);
+  }
+
+  private Button forgeButton(String label, View.OnClickListener listener) {
+    Button button = new Button(this);
+    button.setText(label);
+    button.setAllCaps(false);
+    button.setTextSize(11);
+    button.setMinWidth(0);
+    button.setMinimumWidth(0);
+    button.setPadding(10, 4, 10, 4);
+    button.setOnClickListener(listener);
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    params.setMargins(3, 0, 3, 0);
+    button.setLayoutParams(params);
+    return button;
+  }
+
+  private void forgeInstallOverlay() {
+    forgePanel = new LinearLayout(this);
+    forgePanel.setOrientation(LinearLayout.VERTICAL);
+    forgePanel.setPadding(10, 6, 10, 6);
+    GradientDrawable panelBackground = new GradientDrawable();
+    panelBackground.setColor(Color.argb(224, 17, 23, 34));
+    panelBackground.setCornerRadius(16.0f);
+    forgePanel.setBackground(panelBackground);
+    forgePanel.setElevation(14.0f);
+
+    LinearLayout actions = new LinearLayout(this);
+    actions.setOrientation(LinearLayout.HORIZONTAL);
+    actions.addView(forgeButton("SYNC", view -> forgeRequestSnapshot.run()));
+    actions.addView(forgeButton("SELECT", view -> forgeSelectActiveObject()));
+    actions.addView(forgeButton("MOVE +X", view -> forgeMoveActiveObject()));
+    actions.addView(forgeButton("UNDO", view -> forgeRunHistory(false)));
+    actions.addView(forgeButton("REDO", view -> forgeRunHistory(true)));
+    forgePanel.addView(actions);
+
+    forgeStatus = new TextView(this);
+    forgeStatus.setTextColor(Color.WHITE);
+    forgeStatus.setTextSize(11);
+    forgeStatus.setText("Blender runtime ready · bridge idle");
+    forgeStatus.setPadding(8, 3, 8, 0);
+    forgePanel.addView(forgeStatus);
+
+    FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    params.setMargins(8, 8, 8, 0);
+    addContentView(forgePanel, params);
+  }
+
+  private void forgeBeginPolling(String label, int acceptedStatus, int expectedResults) {
+    if (acceptedStatus != 1) {
+      forgeBusy = false;
+      forgeSetStatus(label + " rejected (" + acceptedStatus + ")");
+      return;
+    }
+    forgeBusy = true;
+    forgePendingLabel = label;
+    forgePendingResults = expectedResults;
+    forgePendingError = "";
+    forgePollAttempts = 0;
+    forgeHandler.removeCallbacks(forgePollResult);
+    forgeHandler.postDelayed(forgePollResult, 80);
+  }
 
   private final Runnable forgePollResult = new Runnable() {
     @Override
     public void run() {
-      String result = nativePollSceneSnapshot();
-      if (result != null) {
-        Log.i(TAG, "[FORGE-FCP] " + result);
+      String raw = nativePollSceneSnapshot();
+      if (raw != null) {
+        try {
+          JSONObject result = new JSONObject(raw);
+          String status = result.optString("status", "FAILED");
+          if (!"SUCCEEDED".equals(status) && forgePendingError.isEmpty()) {
+            forgePendingError = result.optString("error", "COMMAND_FAILED");
+          }
+          if (result.has("objects")) {
+            forgeLatestSnapshot = result;
+          }
+        }
+        catch (Exception ex) {
+          if (forgePendingError.isEmpty()) {
+            forgePendingError = "INVALID_BRIDGE_RESPONSE";
+          }
+        }
+        forgePendingResults--;
+        if (forgePendingResults > 0) {
+          forgePollAttempts = 0;
+          forgeHandler.postDelayed(this, 80);
+          return;
+        }
+        forgeBusy = false;
+        if (!forgePendingError.isEmpty()) {
+          forgeSetStatus(forgePendingLabel + " failed: " + forgePendingError);
+        }
+        else if (forgeLatestSnapshot != null) {
+          forgeSetStatus(forgePendingLabel + " · snapshot received");
+        }
+        else {
+          forgeSetStatus(forgePendingLabel + " completed");
+        }
         return;
       }
-      if (++forgePollAttempts < 100) {
-        forgeHandler.postDelayed(this, 100);
+      if (++forgePollAttempts < 120) {
+        forgeHandler.postDelayed(this, 80);
       }
       else {
-        Log.w(TAG, "[FORGE-FCP] snapshot result timed out");
+        forgeBusy = false;
+        forgeSetStatus(forgePendingLabel + " timed out waiting for Blender");
       }
     }
   };
@@ -645,20 +755,104 @@ JAVA_FIELDS = r'''
   private final Runnable forgeRequestSnapshot = new Runnable() {
     @Override
     public void run() {
+      if (forgeBusy) {
+        return;
+      }
       int status = nativeRequestSceneSnapshot();
       if (status == 1) {
-        Log.i(TAG, "[FORGE-FCP] snapshot request accepted");
-        forgePollAttempts = 0;
-        forgeHandler.postDelayed(forgePollResult, 100);
+        forgeRequestAttempts = 0;
+        forgeBeginPolling("Scene sync", status, 1);
       }
       else if (status == 0 && ++forgeRequestAttempts < 80) {
         forgeHandler.postDelayed(this, 250);
       }
       else {
-        Log.w(TAG, "[FORGE-FCP] snapshot request rejected, status=" + status);
+        forgeSetStatus("Scene sync unavailable (" + status + ")");
       }
     }
   };
+
+  private JSONObject forgeFindActiveObject() {
+    if (forgeLatestSnapshot == null) {
+      return null;
+    }
+    JSONArray objects = forgeLatestSnapshot.optJSONArray("objects");
+    if (objects == null || objects.length() == 0) {
+      return null;
+    }
+    String activeId = forgeLatestSnapshot.optString("activeObjectId", "");
+    for (int i = 0; i < objects.length(); i++) {
+      JSONObject object = objects.optJSONObject(i);
+      if (object != null && activeId.equals(object.optString("id", ""))) {
+        return object;
+      }
+    }
+    return objects.optJSONObject(0);
+  }
+
+  private void forgeSubmitMutation(String label, int commandStatus) {
+    if (commandStatus != 1) {
+      forgeSetStatus(label + " rejected (" + commandStatus + ")");
+      return;
+    }
+    int snapshotStatus = nativeRequestSceneSnapshot();
+    forgeBeginPolling(label, commandStatus, snapshotStatus == 1 ? 2 : 1);
+    if (snapshotStatus != 1) {
+      forgePendingError = "SNAPSHOT_REQUEST_REJECTED";
+    }
+  }
+
+  private void forgeSelectActiveObject() {
+    if (forgeBusy) return;
+    JSONObject object = forgeFindActiveObject();
+    if (object == null) {
+      forgeSetStatus("Sync the scene before selecting");
+      return;
+    }
+    String objectId = object.optString("id", "");
+    if (objectId.isEmpty()) {
+      forgeSetStatus("Selected object has no stable ID");
+      return;
+    }
+    forgeSubmitMutation("Select object", nativeSelectObject(objectId));
+  }
+
+  private void forgeMoveActiveObject() {
+    if (forgeBusy) return;
+    JSONObject object = forgeFindActiveObject();
+    if (object == null) {
+      forgeSetStatus("Sync the scene before transforming");
+      return;
+    }
+    String objectId = object.optString("id", "");
+    JSONArray location = object.optJSONArray("location");
+    JSONArray rotation = object.optJSONArray("rotationEuler");
+    JSONArray scale = object.optJSONArray("scale");
+    if (objectId.isEmpty() || location == null || rotation == null || scale == null ||
+        location.length() != 3 || rotation.length() != 3 || scale.length() != 3) {
+      forgeSetStatus("Active object transform is unavailable");
+      return;
+    }
+    float[] loc = new float[] {
+        (float)location.optDouble(0, 0.0) + 0.25f,
+        (float)location.optDouble(1, 0.0),
+        (float)location.optDouble(2, 0.0)};
+    float[] rot = new float[] {
+        (float)rotation.optDouble(0, 0.0),
+        (float)rotation.optDouble(1, 0.0),
+        (float)rotation.optDouble(2, 0.0)};
+    float[] scl = new float[] {
+        (float)scale.optDouble(0, 1.0),
+        (float)scale.optDouble(1, 1.0),
+        (float)scale.optDouble(2, 1.0)};
+    forgeSubmitMutation("Move object +0.25 X",
+        nativeSetObjectTransform(objectId, loc, rot, scl));
+  }
+
+  private void forgeRunHistory(boolean redo) {
+    if (forgeBusy) return;
+    forgeSubmitMutation(redo ? "Redo" : "Undo", redo ? nativeRedo() : nativeUndo());
+  }
 '''
 JAVA_START = "    addContentView(inputView, new ViewGroup.LayoutParams(1, 1));\n"
 JAVA_DESTROY = r'''  @Override
