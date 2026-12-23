@@ -125,9 +125,11 @@ No arbitrary Python execution endpoint is included in the initial bridge.
 
 ## 6. Performance policy for the target phone
 
-The Redmi Note 13 Pro 4G is in the Helio G99 / Mali-G57 MC2 class. The source
-README reports one tablet with that SoC/GPU family, but this is not a device
-certification. The FORGE POC must measure on the actual phone.
+The target has been reported as a Xiaomi Redmi Note 13, but its exact
+variant, SoC, GPU, RAM, and Android build have not been confirmed. Do not infer
+that it is a Pro, 4G, or 5G variant from the family name. Record the exact
+device properties from the phone before selecting performance assumptions.
+The FORGE POC must be measured on the actual handset.
 
 Initial mobile profile:
 - arm64-v8a only.
