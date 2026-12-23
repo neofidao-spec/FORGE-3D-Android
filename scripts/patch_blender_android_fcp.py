@@ -322,10 +322,10 @@ static void forge_drain_commands(blender::bContext *context)
       else if (const auto *select = std::get_if<forge::bridge::SelectObject>(&request.command)) {
         const bool selected = forge_select_object(context, select->object_id);
         forge_publish_result(
-            "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
-            "\\",\\"status\\":\\"" + (selected ? "SUCCEEDED" : "FAILED") +
-            "\\",\\"error\\":" +
-            (selected ? "null" : "\\"OBJECT_NOT_SELECTABLE_OR_NOT_FOUND\\"") + "}");
+            "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+            "\",\"status\":\"" + (selected ? "SUCCEEDED" : "FAILED") +
+            "\",\"error\":" +
+            (selected ? "null" : "\"OBJECT_NOT_SELECTABLE_OR_NOT_FOUND\"") + "}");
       }
       else {
         forge_publish_result(
