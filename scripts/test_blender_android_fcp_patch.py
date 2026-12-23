@@ -78,6 +78,15 @@ def main() -> int:
         assert "forge_json_append_float(out, object->loc[0])" in bridge_text
         assert 'out.append("null", 4);' in bridge_text
         assert "std::ostringstream" not in bridge_text
+        assert "kForgeMaxOutstanding = 128" in bridge_text
+        assert "Backpressure: caller must poll" in bridge_text
+        assert "g_forge_outstanding" in bridge_text
+        assert "g_forge_results.pop_front();" in bridge_text
+        assert "kMaxResults = 16" not in bridge_text
+        assert "std::lock_guard<std::mutex> queue_lock(g_forge_queue_mutex);" in bridge_text
+        assert "std::lock_guard<std::mutex> results_lock(g_forge_results_mutex);" in bridge_text
+        assert "if (g_forge_outstanding > 0)" in bridge_text
+        assert "g_forge_results.clear();" in bridge_text
         cmake = (source / "source/creator/CMakeLists.txt").read_text(encoding="utf-8")
         assert "forge_android_bridge.cc" in cmake
         java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"

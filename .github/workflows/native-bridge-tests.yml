@@ -76,7 +76,7 @@ jobs:
 
       - name: Test Android packaging patch regressions
         run: |
-          python3 -m py_compile scripts/fix_android_python_extension_suffixes.py scripts/patch_blender_android_packaging.py scripts/test_android_packaging_patches.py scripts/patch_blender_android_fcp.py scripts/test_blender_android_fcp_patch.py
+          python3 -m py_compile scripts/fix_android_python_extension_suffixes.py scripts/patch_blender_android_packaging.py scripts/test_android_packaging_patches.py scripts/patch_blender_android_fcp.py scripts/patch_blender_android_log_link.py scripts/test_blender_android_fcp_patch.py
           python3 scripts/test_android_packaging_patches.py
           python3 scripts/test_blender_android_fcp_patch.py
 

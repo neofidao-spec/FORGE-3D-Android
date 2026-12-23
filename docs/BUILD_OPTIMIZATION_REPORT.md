@@ -39,17 +39,17 @@ Baseline evidence: GitHub Actions run [51096709248](https://github.com/neofidao-
 6. **Packaging script I/O**:
    - `scripts/fix_android_python_extension_suffixes.py`: streams SHA-256 hashes in 1 MiB chunks and uses `shutil.copy2` instead of calling `read_bytes()` multiple times per `.so`.
 
-## High-impact upstream findings (not yet patched — requires dedicated CI verification)
+## High-impact upstream findings (patched on `perf/true-lite-build`)
 
 Both findings were verified against pinned `simfeo/blender` commit `ee5957e36dc9330f84fa0b8569748f98b05233d9` and run `51096709248`:
 
-1. **`android_features_lite.cmake` is ignored for the target Android build.**
-   - Upstream `CMakeLists.txt` never includes `build_files/cmake/platform/platform_android.cmake` (which is the file that loads `android_features_${BLENDER_ANDROID_CONFIG}.cmake`), and `build_apk.sh` does not pass `-C "$FEATURES"` to the target `cmake` configure step.
+1. **`android_features_lite.cmake` was not passed to the target Android build.**
+   - In this revision, `CMakeLists.txt` dispatches Android through `build_files/cmake/platform/platform_unix.cmake` (the older `platform_android.cmake` file that loaded `android_features_${BLENDER_ANDROID_CONFIG}.cmake` is unused), and `build_apk.sh` did not pass `-C "$FEATURES"` to the target `cmake` configure step.
    - As a result, `build_android_lite` actually configured and compiled **with `WITH_CYCLES=ON`, `WITH_USD=ON`, `WITH_MATERIALX=ON`, `WITH_OPENVDB=ON`, `WITH_ALEMBIC=ON`, `WITH_CODEC_FFMPEG=ON`, `WITH_MOD_FLUID=ON`, `WITH_MOD_OCEANSIM=ON`, `WITH_AUDASPACE=ON`, and `WITH_OPENAL=ON`**, even though `build_host_tools_lite` used `lite` (`OFF`) flags and `package.sh` skips bundling the Cycles add-on because `android_features_lite.cmake` sets `WITH_CYCLES OFF`.
-   - **Expected impact if fixed safely:** major reduction in compile time (target count drops substantially), APK size (currently 303 MiB / 609 MiB uncompressed native libs), and RAM/storage footprint on Redmi Note 13 Pro 4G — plus RNA/DNA parity between host codegen and target build.
+   - **Fix applied in `scripts/patch_blender_android_packaging.py`:** passes `-C "$FEATURES"` to `build_android_lite` (toggleable via `FORGE_APPLY_TARGET_FEATURES=0`), which `host_tools.cmake` automatically forwards to the nested `host_tools` build.
 2. **Duplicate `host_tools` compilation (`9m 22s` combined).**
-   - `build_apk.sh` builds `build_host_tools_lite` (`3m 16s`, 345 targets, `lite` flags).
-   - `build_files/cmake/host_tools.cmake` then unconditionally runs `ExternalProject_Add(host_tools ...)` inside `build_android_lite/host_tools` (`6m 06s`, 346 targets, full/default flags).
-   - Reusing the already-built host tools (or skipping the outer step in `build_apk.sh` once feature flags match) saves 3–6 minutes on every cold build and eliminates duplicate tool compilation.
+   - `build_apk.sh` built `build_host_tools_lite` (`3m 16s`, 345 targets, `lite` flags), which nothing read except `package.sh`'s `MSGFMT` lookup.
+   - `build_files/cmake/host_tools.cmake` unconditionally runs `ExternalProject_Add(host_tools ...)` inside `build_android_lite/host_tools` (`6m 06s`, 346 targets) using the target build's forwarded `WITH_*` variables.
+   - **Fix applied in `scripts/patch_blender_android_packaging.py`:** skips the redundant outer `$HOST` build (toggleable via `FORGE_SKIP_LEGACY_HOST_TOOLS=0`) and updates `package.sh` to use `$BUILD/host_tools/bin/msgfmt` first (falling back to `$BUILD_BASE/build_host_tools_$CONFIG/bin/msgfmt`).
 
-> **Important:** Fixing upstream finding #1 must be tested on a dedicated CI build (and checked against `package.sh` expectations, `.blend` compatibility, and Darwin-tagged Python extension checks) before enabling it on the main candidate build.
+> **Important:** Full CI verification on `perf/true-lite-build` is required before merging, to confirm target compilation, `package.sh` translation bundling, `audit_android_apk.py`, `apksigner`, and resulting APK size/time.
