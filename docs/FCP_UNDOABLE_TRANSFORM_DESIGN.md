@@ -44,3 +44,28 @@ References:
 - No snapshot-only rollback masquerading as Blender Undo.
 - No direct mutation followed by a blind `ED_undo_push`.
 - No merge of PR #14 until the runtime contract is proven.
+
+
+## Confirmed Blender 5.3 API path
+
+Inspection of the exact `simfeo/blender` Android branch confirms:
+
+- `WM_api.hh` declares `WM_operator_name_call()` and `WM_operator_name_call_with_properties()`. These provide a named operator dispatch path from the Blender-owned bridge without linking the bridge directly to editor implementation symbols.
+- The same header declares `WM_operator_call_py(..., bool is_undo)`; this is specifically documented as the Python operator-call path and should not be selected casually as a generic native dispatch shortcut.
+- `source/blender/windowmanager/intern/wm_event_system.cc` creates the undo step in operator completion when `op->type->flag & OPTYPE_UNDO`, by calling `ED_undo_push_op(C, op)` (when not already nested under another undo push).
+- Existing object operators in `source/blender/editors/object/object_transform.cc` use `ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO` and register their RNA properties in the editor layer.
+
+### Preferred integration shape
+
+Implement and register a dedicated FORGE transform operator in the object editor module (or another correctly owned editor module), with `OPTYPE_REGISTER | OPTYPE_UNDO`. The operator should take a session object ID plus explicit location, Euler-radian rotation and scale properties, validate them, apply all fields as one operation, and emit the standard transform notifier.
+
+The creator-side bridge should dispatch by registered operator name through `WM_operator_name_call_with_properties()` (or the typed properties variant) using `wm::OpCallContext::ExecDefault`, then inspect the returned `wmOperatorStatus`. This keeps editor code in the editor target and uses the Window Manager's ordinary completion/undo path. Confirm the exact property-construction API and runtime context against the pinned headers before coding.
+
+Important qualification: `OPTYPE_UNDO` is not enough by itself. The operator must actually be invoked through the Window Manager completion path; calling its `exec` callback directly would bypass the automatic undo push. Poll/context requirements must be met and tested in the Android window. A successful dispatch must still be followed by a fresh snapshot and value verification before FCP publishes success.
+
+### Exact source references inspected
+
+- `source/blender/windowmanager/WM_api.hh`: declarations of `WM_operator_name_call`, `WM_operator_name_call_with_properties`, and `WM_operator_call_py`.
+- `source/blender/windowmanager/intern/wm_event_system.cc`: operator completion and `OPTYPE_UNDO` handling.
+- `source/blender/editors/object/object_transform.cc`: existing object operator registration patterns and undo flags.
+- `source/creator/CMakeLists.txt`: Android creator target composition; editor implementation must remain in its own editor target.
