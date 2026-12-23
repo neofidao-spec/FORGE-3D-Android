@@ -1,0 +1,77 @@
+package app.forge3d
+
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProjectWorkspaceStoreTest {
+    @Test
+    fun importsSameDisplayNameIntoDistinctProjectIds() {
+        withStore { store ->
+            val first = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+            val second = store.importBlend("scene.blend", ByteArrayInputStream(byteArrayOf(4, 5, 6)))
+
+            assertNotEquals(first.id, second.id)
+            assertEquals("scene.blend", first.displayName)
+            assertEquals(byteArrayOf(1, 2, 3).toList(), first.blendFile.readBytes().toList())
+            assertEquals(byteArrayOf(4, 5, 6).toList(), second.blendFile.readBytes().toList())
+        }
+    }
+
+    @Test
+    fun restoresProjectFromOpaqueId() {
+        withStore { store ->
+            val imported = store.importBlend("My Scene.blend", ByteArrayInputStream(byteArrayOf(7)))
+            val restored = store.find(imported.id)
+
+            assertEquals(imported.id, restored?.id)
+            assertEquals(imported.displayName, restored?.displayName)
+            assertTrue(restored?.blendFile?.isFile == true)
+        }
+    }
+
+    @Test
+    fun rejectsNonBlendAndEmptyDocuments() {
+        withStore { store ->
+            try {
+                store.importBlend("notes.txt", ByteArrayInputStream(byteArrayOf(1)))
+                throw AssertionError("Expected non-blend document to be rejected")
+            } catch (_: java.io.IOException) {
+                // Expected.
+            }
+            try {
+                store.importBlend("empty.blend", ByteArrayInputStream(byteArrayOf()))
+                throw AssertionError("Expected empty document to be rejected")
+            } catch (_: java.io.IOException) {
+                // Expected.
+            }
+            assertTrue(storeRoot.listFiles().orEmpty().isEmpty())
+        }
+    }
+
+    @Test
+    fun rejectsInvalidOrMissingProjectIds() {
+        withStore { store ->
+            assertNull(store.find("../escape"))
+            assertNull(store.find("00000000-0000-0000-0000-000000000000"))
+        }
+    }
+
+    private lateinit var storeRoot: File
+
+    private fun withStore(block: (ProjectWorkspaceStore) -> Unit) {
+        val directory = Files.createTempDirectory("forge-project-test").toFile()
+        storeRoot = File(directory, "projects")
+        try {
+            block(ProjectWorkspaceStore(storeRoot))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+}
