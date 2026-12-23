@@ -2,7 +2,7 @@
 
 FORGE 3D is a mobile-first 3D creation environment for Android. Its defining requirement is **real Blender project compatibility**: the application must use Blender's actual data model and file-handling implementation, not merely import/export a similarly named format.
 
-> **Development status: foundation / feasibility validation.** This repository does not yet contain a working Android application. No device compatibility, rendering performance, or `.blend` round-trip claim is made until it has been tested.
+> **Development status: Android shell foundation / feasibility validation.** A minimal native Android application shell now exists with Storage Access Framework (SAF) project staging and a debug build workflow. It is not yet a 3D editor: Blender runtime invocation, scene rendering/editing, and verified `.blend` round-trip are still outstanding. No device compatibility or rendering-performance claim is made until physical testing.
 
 ## Product principles
 
@@ -43,7 +43,7 @@ See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDRO
 
 ## Build status
 
-CI now produces an arm64-v8a Android Lite Blender runtime APK candidate from a pinned Android-port source revision, and runs native FCP contract tests. The latest verified candidate build completed successfully in GitHub Actions (run 51266108112). This is a build artifact and integration milestone—not proof of a finished FORGE Android application, working touch-first editor UI, reliable `.blend` round-trip, or Redmi Note 13 compatibility. The FCP native bridge currently has selection, transform, and Undo/Redo integration work under review; runtime behavior and UI invocation remain unverified on the target phone. Keep these gates open until an install-and-test record is available.
+CI produces an arm64-v8a Android Lite Blender runtime APK candidate from a pinned Android-port source revision, runs native FCP contract tests, and now has a separate Android app-shell build workflow. The app shell stages genuine `.blend` files through SAF into private app storage and supports copying the staged bytes back through Save As; it does not yet parse, render, or modify Blender scenes. The latest verified candidate build completed successfully in GitHub Actions (run 51266108112). This is a build artifact and integration milestone—not proof of a finished FORGE Android application, working touch-first editor UI, reliable `.blend` round-trip, or Redmi Note 13 compatibility. The FCP native bridge currently has selection, transform, and Undo/Redo integration work under review; runtime behavior and UI invocation remain unverified on the target phone. Keep these gates open until an install-and-test record is available.
 
 ## Licensing
 
