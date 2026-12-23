@@ -15,6 +15,8 @@ BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
 #include "DNA_layer_types.h"
+#include "DNA_action_types.h"
+#include "DEG_depsgraph.hh"
 #include "DNA_object_types.h"
 #include "DNA_scene_types.h"
 #include "ForgeCommandQueue.hpp"
@@ -303,6 +305,48 @@ static bool forge_select_object(blender::bContext *context, const std::string &o
   return (target->flag & blender::BASE_SELECTED) != 0 && view_layer->basact == target;
 }
 
+static bool forge_set_object_transform(blender::bContext *context,
+                                       const forge::bridge::SetObjectTransform &transform)
+{
+  if (context == nullptr || transform.object_id.size() < 4 ||
+      transform.object_id.compare(0, 3, "ob:") != 0) return false;
+  std::uint64_t requested_uid = 0;
+  for (std::size_t i = 3; i < transform.object_id.size(); ++i) {
+    const char c = transform.object_id[i];
+    if (c < '0' || c > '9' ||
+        requested_uid > (UINT64_MAX - static_cast<std::uint64_t>(c - '0')) / 10) return false;
+    requested_uid = requested_uid * 10 + static_cast<std::uint64_t>(c - '0');
+  }
+  if (requested_uid == 0) return false;
+  blender::ViewLayer *view_layer = blender::CTX_data_view_layer(context);
+  if (view_layer == nullptr) return false;
+  blender::Object *target = nullptr;
+  for (blender::Base *base : view_layer->object_bases_array()) {
+    blender::Object *object = base ? base->object : nullptr;
+    if (object == nullptr) continue;
+    blender::BKE_lib_libblock_session_uid_ensure(&object->id);
+    if (static_cast<std::uint64_t>(object->id.session_uid) == requested_uid) {
+      target = object;
+      break;
+    }
+  }
+  if (target == nullptr || target->id.lib != nullptr) return false;
+
+  /* FCP v0 sets local location, XYZ Euler radians, and local scale. */
+  target->loc[0] = static_cast<float>(transform.location.x);
+  target->loc[1] = static_cast<float>(transform.location.y);
+  target->loc[2] = static_cast<float>(transform.location.z);
+  target->rotmode = ROT_MODE_XYZ;
+  target->rot[0] = static_cast<float>(transform.rotation_euler.x);
+  target->rot[1] = static_cast<float>(transform.rotation_euler.y);
+  target->rot[2] = static_cast<float>(transform.rotation_euler.z);
+  target->scale[0] = static_cast<float>(transform.scale.x);
+  target->scale[1] = static_cast<float>(transform.scale.y);
+  target->scale[2] = static_cast<float>(transform.scale.z);
+  DEG_id_tag_update(&target->id, ID_RECALC_TRANSFORM);
+  return true;
+}
+
 static void forge_drain_commands(blender::bContext *context)
 {
   std::shared_ptr<forge::bridge::CommandQueue> queue;
@@ -326,6 +370,14 @@ static void forge_drain_commands(blender::bContext *context)
             "\",\"status\":\"" + (selected ? "SUCCEEDED" : "FAILED") +
             "\",\"error\":" +
             (selected ? "null" : "\"OBJECT_NOT_SELECTABLE_OR_NOT_FOUND\"") + "}");
+      }
+      else if (const auto *transform = std::get_if<forge::bridge::SetObjectTransform>(&request.command)) {
+        const bool applied = forge_set_object_transform(context, *transform);
+        forge_publish_result(
+            "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
+            "\\",\\"status\\":\\"" + (applied ? "SUCCEEDED" : "FAILED") +
+            "\\",\\"error\\":" +
+            (applied ? "null" : "\\"STALE_OR_READ_ONLY_OBJECT\\"") + "}");
       }
       else {
         forge_publish_result(
@@ -411,6 +463,53 @@ Java_org_blender_blender_BlenderActivity_nativeSelectObject(JNIEnv *env,
                 static_cast<unsigned long long>(request.sequence));
   request.request_id = request_id;
   request.command = forge::bridge::SelectObject{id};
+  const auto status = g_forge_queue->enqueue(std::move(request));
+  if (status == forge::bridge::EnqueueStatus::Accepted) {
+    ++g_forge_outstanding;
+    return 1;
+  }
+  return -static_cast<jint>(status) - 1;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform(JNIEnv *env,
+                                                                  jobject /*thiz*/,
+                                                                  jstring object_id,
+                                                                  jfloatArray location,
+                                                                  jfloatArray rotation_euler,
+                                                                  jfloatArray scale)
+{
+  if (object_id == nullptr || location == nullptr || rotation_euler == nullptr || scale == nullptr) return -1;
+  if (env->GetArrayLength(location) != 3 || env->GetArrayLength(rotation_euler) != 3 ||
+      env->GetArrayLength(scale) != 3) return -2;
+  const char *chars = env->GetStringUTFChars(object_id, nullptr);
+  if (chars == nullptr) return -3;
+  const std::string id(chars);
+  env->ReleaseStringUTFChars(object_id, chars);
+  jfloat loc[3], rot[3], scl[3];
+  env->GetFloatArrayRegion(location, 0, 3, loc);
+  env->GetFloatArrayRegion(rotation_euler, 0, 3, rot);
+  env->GetFloatArrayRegion(scale, 0, 3, scl);
+  if (env->ExceptionCheck()) return -4;
+
+  forge::bridge::SetObjectTransform transform;
+  transform.object_id = id;
+  transform.location = {loc[0], loc[1], loc[2]};
+  transform.rotation_euler = {rot[0], rot[1], rot[2]};
+  transform.scale = {scl[0], scl[1], scl[2]};
+  if (!forge::bridge::is_valid_command(forge::bridge::Command{transform})) return -5;
+
+  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
+  if (!g_forge_queue) return 0;
+  if (g_forge_outstanding >= kForgeMaxOutstanding) return -8;
+  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) return -7;
+  forge::bridge::Request request;
+  request.sequence = ++g_forge_sequence;
+  char request_id[37];
+  std::snprintf(request_id, sizeof(request_id), "00000000-0000-4000-8000-%012llx",
+                static_cast<unsigned long long>(request.sequence));
+  request.request_id = request_id;
+  request.command = std::move(transform);
   const auto status = g_forge_queue->enqueue(std::move(request));
   if (status == forge::bridge::EnqueueStatus::Accepted) {
     ++g_forge_outstanding;
@@ -568,7 +667,7 @@ def main() -> int:
     replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
-                 '  private native int nativeSelectObject(String objectId);\n'
+                 '  private native int nativeSelectObject(String objectId);\n  private native int nativeSetObjectTransform(String objectId, float[] location, float[] rotationEuler, float[] scale);\n'
                  '  private native String nativePollSceneSnapshot();\n',
                  "Java native declarations")
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
@@ -590,6 +689,8 @@ def main() -> int:
         (cpp_text, "blender::FORGE_android_bridge_shutdown();", 2),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot", 1),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot", 1),
+        (bridge_check, "forge_set_object_transform", 1),
+        (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 2),
         (java_text, "nativePollSceneSnapshot();", 2),
