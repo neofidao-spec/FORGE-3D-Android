@@ -374,10 +374,10 @@ static void forge_drain_commands(blender::bContext *context)
       else if (const auto *transform = std::get_if<forge::bridge::SetObjectTransform>(&request.command)) {
         const bool applied = forge_set_object_transform(context, *transform);
         forge_publish_result(
-            "{\\"protocolVersion\\":0,\\"requestId\\":\\"" + request.request_id +
-            "\\",\\"status\\":\\"" + (applied ? "SUCCEEDED" : "FAILED") +
-            "\\",\\"error\\":" +
-            (applied ? "null" : "\\"STALE_OR_READ_ONLY_OBJECT\\"") + "}");
+            "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+            "\",\"status\":\"" + (applied ? "SUCCEEDED" : "FAILED") +
+            "\",\"error\":" +
+            (applied ? "null" : "\"STALE_OR_READ_ONLY_OBJECT\"") + "}");
       }
       else {
         forge_publish_result(
