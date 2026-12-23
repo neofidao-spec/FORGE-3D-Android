@@ -618,7 +618,13 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
   return env->NewStringUTF(result.c_str());
 }
 '''
-JAVA_IMPORTS = "import android.os.Handler;\\nimport android.os.Looper;\\n" +\n    "import android.graphics.Color;\\nimport android.graphics.drawable.GradientDrawable;\\n" +\n    "import android.view.Gravity;\\nimport android.widget.Button;\\n" +\n    "import android.widget.FrameLayout;\\nimport android.widget.LinearLayout;\\n" +\n    "import android.widget.TextView;\\nimport org.json.JSONArray;\\nimport org.json.JSONObject;\\n"
+JAVA_IMPORTS = (
+    "import android.os.Handler;\nimport android.os.Looper;\n"
+    "import android.graphics.Color;\nimport android.graphics.drawable.GradientDrawable;\n"
+    "import android.view.Gravity;\nimport android.widget.Button;\n"
+    "import android.widget.FrameLayout;\nimport android.widget.LinearLayout;\n"
+    "import android.widget.TextView;\nimport org.json.JSONArray;\nimport org.json.JSONObject;\n"
+)
 JAVA_FIELDS = r'''
   /* Minimal POC controls. This stays inside BlenderActivity so the native
    * Blender surface remains the single rendering owner. */
@@ -1053,8 +1059,10 @@ def main() -> int:
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
                  "Java diagnostic fields")
     replace_once(java, JAVA_START,
+                 '    addContentView(inputView, new ViewGroup.LayoutParams(1, 1));\n'
+                 '    forgeInstallOverlay();\n'
                  '    forgeHandler.postDelayed(forgeRequestSnapshot, 1500);\n',
-                 "Java startup request")
+                 "Java startup overlay", replace=True)
     replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
                  JAVA_DESTROY, "Java lifecycle cleanup")
 
