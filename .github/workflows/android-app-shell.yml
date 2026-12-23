@@ -47,6 +47,7 @@ jobs:
       - name: Verify Gradle and assemble app
         run: |
           gradle --version
+          gradle --no-daemon --stacktrace :app:testDebugUnitTest
           gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload debug APK
