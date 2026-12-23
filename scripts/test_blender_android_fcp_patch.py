@@ -54,9 +54,9 @@ def fixture(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     creator.mkdir(parents=True)
     object_editor = source / "source/blender/editors/object"
     object_editor.mkdir(parents=True)
-    (object_editor / "object_ops.cc").write_text('  WM_operatortype_append(OBJECT_OT_transform_apply);\\n', encoding="utf-8")
-    (object_editor / "object_intern.hh").write_text('void OBJECT_OT_transform_apply(wmOperatorType *ot);\\n', encoding="utf-8")
-    (object_editor / "CMakeLists.txt").write_text('  object_transform.cc\\n', encoding="utf-8")
+    (object_editor / "object_ops.cc").write_text('  WM_operatortype_append(OBJECT_OT_transform_apply);\n', encoding="utf-8")
+    (object_editor / "object_intern.hh").write_text('void OBJECT_OT_transform_apply(wmOperatorType *ot);\n', encoding="utf-8")
+    (object_editor / "CMakeLists.txt").write_text('  object_transform.cc\n', encoding="utf-8")
     cpp.write_text(CPP, encoding="utf-8")
     java.write_text(JAVA, encoding="utf-8")
     (creator / "CMakeLists.txt").write_text(CMAKE, encoding="utf-8")
