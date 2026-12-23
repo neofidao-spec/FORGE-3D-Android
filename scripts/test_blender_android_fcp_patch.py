@@ -132,7 +132,16 @@ def main() -> int:
         cmake = (source / "source/creator/CMakeLists.txt").read_text(encoding="utf-8")
         assert "forge_android_bridge.cc" in cmake
         java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
-        assert "nativePollSceneSnapshot();" in java.read_text(encoding="utf-8")
+        java_text = java.read_text(encoding="utf-8")
+        assert "nativePollSceneSnapshot();" in java_text
+        assert "forgeInstallOverlay();" in java_text
+        assert "forgeSubmitMutation" in java_text
+        assert "forgeMoveActiveObject" in java_text
+        assert "forgeRunHistory(false)" in java_text
+        assert "forgeRunHistory(true)" in java_text
+        assert "FrameLayout.LayoutParams" in java_text
+        assert "Scene sync" in java_text
+        assert "MOVE +X" in java_text
         second = run(source)
         assert second.returncode == 0, second.stderr
         assert cpp.read_text(encoding="utf-8") == patched
