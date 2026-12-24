@@ -34,12 +34,32 @@ CMAKE = '''elseif(ANDROID)
 '''
 JAVA = '''package org.blender.blender;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 public class BlenderActivity {
   private native void nativeOpenMainFile(String path);
   private String logPath = null;
   void onCreate() {
+    requestAllFilesAccess();
     addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
   }
+  /* Scoped storage confines the app to its sandbox, but Blender opens and saves
+   * .blend files and their assets anywhere by path. Send the user to the "All
+   * files access" screen once; it is a no-op after they grant it. */
+  private void requestAllFilesAccess() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) {
+      return;
+    }
+    try {
+      Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                 Uri.parse("package:" + getPackageName()));
+      startActivity(intent);
+    }
+    catch (Exception ex) {
+    }
+  }
+
+  /* Device and chip names */
   /** Invisible view whose InputConnection captures IME text. */
 }
 '''
@@ -60,6 +80,16 @@ def fixture(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     cpp.write_text(CPP, encoding="utf-8")
     java.write_text(JAVA, encoding="utf-8")
     (creator / "CMakeLists.txt").write_text(CMAKE, encoding="utf-8")
+    manifest = source / "build_files/android/apk/app/src/main/AndroidManifest.xml"
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text('''<manifest>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- Blender reads and writes .blend files and their assets by path, so it needs
+         access to shared storage rather than the scoped, app-private sandbox. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+</manifest>
+''', encoding="utf-8")
     return source, cpp
 
 def run(source: pathlib.Path) -> subprocess.CompletedProcess[str]:
@@ -148,6 +178,12 @@ def main() -> int:
         assert "forgeHasBlenderHeader" in java_text
         assert "linked assets are not bundled" in java_text
         assert "forgeFileExecutor.shutdownNow();" in java_text
+        assert "requestAllFilesAccess" not in java_text
+        assert "android.os.Environment" not in java_text
+        manifest_text = (source / "build_files/android/apk/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        assert "MANAGE_EXTERNAL_STORAGE" not in manifest_text
+        assert "READ_EXTERNAL_STORAGE" not in manifest_text
+        assert "WRITE_EXTERNAL_STORAGE" not in manifest_text
         second = run(source)
         assert second.returncode == 0, second.stderr
         assert cpp.read_text(encoding="utf-8") == patched
