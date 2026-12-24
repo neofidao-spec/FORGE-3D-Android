@@ -44,22 +44,26 @@ on Blender's owning thread, then publish read-only state back to Android.
 
 - The current Activity resolves `.blend` file intents and routes an already
   running instance through a native open-file event.
-- The upstream manifest requests `MANAGE_EXTERNAL_STORAGE`; the Activity
-  opens Android's all-files-access settings page.
-- A first SAF single-file import path is now patched into the native overlay:
-  it uses `ACTION_OPEN_DOCUMENT`, attempts to persist the read grant, copies
-  the selected file into app-private storage on a worker thread, syncs the
-  staged bytes, validates the 12-byte Blender header, then passes the local
-  path to Blender's existing open-file JNI method.
+- The pinned upstream baseline manifest requests `MANAGE_EXTERNAL_STORAGE`
+  and the Activity opens Android's all-files-access settings page. The FORGE
+  patcher now removes that request and the legacy read/write storage
+  permissions, and removes the settings redirect.
+- A SAF single-file import path is patched into the native overlay: it uses
+  `ACTION_OPEN_DOCUMENT`, attempts to persist the read grant, copies the
+  selected file into app-private storage on a worker thread, syncs the staged
+  bytes, validates the 12-byte Blender header, then passes the local path to
+  Blender's existing open-file JNI method.
 - The UI explicitly warns that linked assets are not bundled. This does not
   preserve relative textures, linked libraries, or external caches and is not
-  a complete project-folder workflow.
+  a complete project-folder workflow. The latest patcher and manifest
+  migration tests pass; the new full APK build is still pending.
 
 **Consequence:** SAF single-file import is an initial, explicitly limited step.
 A folder-preserving project package and tested write-back/commit flow are still
 required before linked assets or reliable save are claimed. Do not silently
-copy projects and claim full path fidelity. Do not request all-files access by
-default without a product and policy review.
+copy projects and claim full path fidelity. The FORGE-patched manifest must
+remain free of all-files access unless a separate product and policy review
+establishes a necessary exception.
 
 ## 2. Build configuration discrepancy to resolve
 
@@ -170,4 +174,4 @@ Do not promise a frame rate, memory ceiling, or APK size until measured.
 7. Only then expand the custom workspace into project browser, inspector,
    object hierarchy, and contextual tool sheets.
 
-**Current result:** the minimal native overlay compiles into a signed arm64-v8a candidate APK. GitHub Actions run [51370546295](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51370546295) passed the pinned Blender lite build, APK structural audit, signature verification, and all six FCP JNI symbol checks. The APK is still a candidate only: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain untested. The SAF single-file import patch now exists in source, but must pass patcher regression and a new full Blender build before it can be considered part of a verified APK.
+**Current result:** the minimal native overlay compiles into a signed arm64-v8a candidate APK. GitHub Actions run [51370546295](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51370546295) passed the pinned Blender lite build, APK structural audit, signature verification, and all six FCP JNI symbol checks. The follow-up SAF import and storage-permission patch is at source commit `1b311424e733d2e3edbfe8a56c00dabb69c90f9e`; the native bridge contract suite (including patcher regression, C++ sanitizers, and Kotlin compile) passed in [run 51497403353](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51497403353). Its full Blender APK build is pending in [run 51497403390](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51497403390). The candidate remains unproven on-device: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain untested.
