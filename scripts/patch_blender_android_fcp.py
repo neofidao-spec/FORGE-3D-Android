@@ -1194,7 +1194,7 @@ def main() -> int:
         if method_end < 0:
             raise SystemExit("All-files-access method anchor changed; refusing unsafe partial removal")
         java_source = java_source[:method_start] + java_source[method_end:]
-    elif "SAF document import replaces the all-files-access settings flow" not in java_source:
+    elif "  /* Device and chip names" not in java_source:
         raise SystemExit("All-files-access method is neither present nor already removed")
     java_source = java_source.replace("import android.os.Environment;\n", "")
     java_source = java_source.replace("import android.provider.Settings;\n", "")
