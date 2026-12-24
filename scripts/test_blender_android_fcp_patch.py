@@ -142,6 +142,12 @@ def main() -> int:
         assert "FrameLayout.LayoutParams" in java_text
         assert "Scene sync" in java_text
         assert "MOVE +X" in java_text
+        assert "ACTION_OPEN_DOCUMENT" in java_text
+        assert "takePersistableUriPermission" in java_text
+        assert "forgeImportBlendUri" in java_text
+        assert "forgeHasBlenderHeader" in java_text
+        assert "linked assets are not bundled" in java_text
+        assert "forgeFileExecutor.shutdownNow();" in java_text
         second = run(source)
         assert second.returncode == 0, second.stderr
         assert cpp.read_text(encoding="utf-8") == patched
