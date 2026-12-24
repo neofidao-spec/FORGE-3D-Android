@@ -1189,10 +1189,13 @@ def main() -> int:
     java_source = java_source.replace("    requestAllFilesAccess();\n",
                                       "    // SAF document picker; broad storage access is not required.\n")
     method_start = java_source.find("  /* Scoped storage confines the app to its sandbox")
-    method_end = java_source.find("  /* Device and chip names", method_start)
-    if method_start < 0 or method_end < 0:
-        raise SystemExit("All-files-access method anchor changed; refusing unsafe partial removal")
-    java_source = java_source[:method_start] + java_source[method_end:]
+    if method_start >= 0:
+        method_end = java_source.find("  /* Device and chip names", method_start)
+        if method_end < 0:
+            raise SystemExit("All-files-access method anchor changed; refusing unsafe partial removal")
+        java_source = java_source[:method_start] + java_source[method_end:]
+    elif "SAF document import replaces the all-files-access settings flow" not in java_source:
+        raise SystemExit("All-files-access method is neither present nor already removed")
     java_source = java_source.replace("import android.os.Environment;\n", "")
     java_source = java_source.replace("import android.provider.Settings;\n", "")
     java.write_text(java_source, encoding="utf-8")
