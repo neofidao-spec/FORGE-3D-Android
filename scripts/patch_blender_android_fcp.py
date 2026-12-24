@@ -1196,7 +1196,8 @@ def main() -> int:
         java_source = java_source[:method_start] + java_source[method_end:]
     elif "  /* Device and chip names" not in java_source:
         raise SystemExit("All-files-access method is neither present nor already removed")
-    java_source = java_source.replace("import android.os.Environment;\n", "")
+    # Keep Environment imported: legacy Blender file-browser helpers still reference it.
+    # This does not restore broad storage permissions; SAF remains the only new import path.
     java_source = java_source.replace("import android.provider.Settings;\n", "")
     java.write_text(java_source, encoding="utf-8")
 
@@ -1261,7 +1262,7 @@ def main() -> int:
         (java_text, "linked assets are not bundled", 1),
         (java_text, "forgeFileExecutor.shutdownNow();", 1),
         (java_text, "requestAllFilesAccess", 0),
-        (java_text, "android.os.Environment", 0),
+        (java_text, "import android.os.Environment;", 1),
         (manifest_text, "MANAGE_EXTERNAL_STORAGE", 0),
         (manifest_text, "READ_EXTERNAL_STORAGE", 0),
         (manifest_text, "WRITE_EXTERNAL_STORAGE", 0),
