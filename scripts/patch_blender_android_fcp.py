@@ -620,6 +620,11 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
 '''
 JAVA_IMPORTS = (
     "import android.os.Handler;\nimport android.os.Looper;\n"
+    "import android.content.Intent;\nimport android.net.Uri;\n"
+    "import android.database.Cursor;\nimport android.provider.OpenableColumns;\n"
+    "import java.io.File;\nimport java.io.FileInputStream;\nimport java.io.FileOutputStream;\n"
+    "import java.io.InputStream;\nimport java.util.UUID;\n"
+    "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\n"
     "import android.graphics.Color;\nimport android.graphics.drawable.GradientDrawable;\n"
     "import android.view.Gravity;\nimport android.widget.Button;\n"
     "import android.widget.FrameLayout;\nimport android.widget.LinearLayout;\n"
@@ -638,6 +643,130 @@ JAVA_FIELDS = r'''
   private JSONObject forgeLatestSnapshot = null;
   private LinearLayout forgePanel;
   private TextView forgeStatus;
+
+  private static final int FORGE_OPEN_DOCUMENT_REQUEST = 7301;
+  private final ExecutorService forgeFileExecutor = Executors.newSingleThreadExecutor();
+
+  private void forgeOpenDocumentPicker() {
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    intent.addCategory(Intent.CATEGORY_OPENABLE);
+    intent.setType("*/*");
+    intent.putExtra(Intent.EXTRA_MIME_TYPES,
+        new String[] {"application/octet-stream", "application/x-blender"});
+    try {
+      startActivityForResult(intent, FORGE_OPEN_DOCUMENT_REQUEST);
+    }
+    catch (Exception ex) {
+      forgeSetStatus("File picker unavailable: " + ex.getClass().getSimpleName());
+    }
+  }
+
+  private String forgeDocumentDisplayName(Uri uri) {
+    Cursor cursor = null;
+    try {
+      cursor = getContentResolver().query(uri,
+          new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null);
+      if (cursor != null && cursor.moveToFirst()) {
+        int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+        if (column >= 0) return cursor.getString(column);
+      }
+    }
+    catch (Exception ignored) {
+      // Fall back to a neutral project name; never use a provider path as a filename.
+    }
+    finally {
+      if (cursor != null) cursor.close();
+    }
+    return "project.blend";
+  }
+
+  private boolean forgeHasBlenderHeader(File file) {
+    byte[] header = new byte[12];
+    try (FileInputStream input = new FileInputStream(file)) {
+      int offset = 0;
+      while (offset < header.length) {
+        int read = input.read(header, offset, header.length - offset);
+        if (read < 0) return false;
+        offset += read;
+      }
+    }
+    catch (Exception ex) {
+      return false;
+    }
+    return header[0] == 'B' && header[1] == 'L' && header[2] == 'E' &&
+        header[3] == 'N' && header[4] == 'D' && header[5] == 'E' &&
+        header[6] == 'R' && (header[7] == '_' || header[7] == '-') &&
+        (header[8] == 'v' || header[8] == 'V') &&
+        header[9] >= '0' && header[9] <= '9' &&
+        header[10] >= '0' && header[10] <= '9' &&
+        header[11] >= '0' && header[11] <= '9';
+  }
+
+  private void forgeImportBlendUri(Uri uri) {
+    forgeSetStatus("Importing .blend into private workspace…");
+    forgeFileExecutor.execute(() -> {
+      File staged = null;
+      try {
+        String displayName = forgeDocumentDisplayName(uri);
+        String safeName = displayName.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (!safeName.toLowerCase(java.util.Locale.ROOT).endsWith(".blend")) {
+          throw new IllegalArgumentException("Selected file is not a .blend file");
+        }
+        File directory = new File(getFilesDir(), "forge-projects");
+        if (!directory.isDirectory() && !directory.mkdirs()) {
+          throw new IllegalStateException("Cannot create private project directory");
+        }
+        staged = new File(directory, UUID.randomUUID().toString() + ".importing");
+        try (InputStream input = getContentResolver().openInputStream(uri);
+             FileOutputStream output = new FileOutputStream(staged)) {
+          if (input == null) throw new IllegalStateException("Provider returned no file stream");
+          byte[] buffer = new byte[64 * 1024];
+          int count;
+          while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+          output.getFD().sync();
+        }
+        if (staged.length() < 12 || !forgeHasBlenderHeader(staged)) {
+          throw new IllegalArgumentException("Invalid Blender file header");
+        }
+        File destination = new File(directory, UUID.randomUUID().toString() + ".blend");
+        if (!staged.renameTo(destination)) {
+          throw new IllegalStateException("Cannot commit imported project");
+        }
+        staged = null;
+        final String importedPath = destination.getAbsolutePath();
+        forgeHandler.post(() -> {
+          nativeOpenMainFile(importedPath);
+          forgeSetStatus("Opening " + safeName +
+              " · single-file import; linked assets are not bundled");
+        });
+      }
+      catch (Exception ex) {
+        if (staged != null) staged.delete();
+        String message = ex.getMessage() == null ?
+            ex.getClass().getSimpleName() : ex.getMessage();
+        forgeHandler.post(() -> forgeSetStatus("Open failed: " + message));
+      }
+    });
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode != FORGE_OPEN_DOCUMENT_REQUEST) return;
+    if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+      forgeSetStatus("Open cancelled");
+      return;
+    }
+    Uri uri = data.getData();
+    try {
+      int flags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+      if (flags != 0) getContentResolver().takePersistableUriPermission(uri, flags);
+    }
+    catch (SecurityException ignored) {
+      // The imported private copy remains usable even if a provider grant is transient.
+    }
+    forgeImportBlendUri(uri);
+  }
 
   private void forgeSetStatus(String text) {
     if (forgeStatus != null) {
@@ -680,6 +809,11 @@ JAVA_FIELDS = r'''
     actions.addView(forgeButton("UNDO", view -> forgeRunHistory(false)));
     actions.addView(forgeButton("REDO", view -> forgeRunHistory(true)));
     forgePanel.addView(actions);
+
+    LinearLayout fileActions = new LinearLayout(this);
+    fileActions.setOrientation(LinearLayout.HORIZONTAL);
+    fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));
+    forgePanel.addView(fileActions);
 
     forgeStatus = new TextView(this);
     forgeStatus.setTextColor(Color.WHITE);
@@ -865,6 +999,7 @@ JAVA_DESTROY = r'''  @Override
   protected void onDestroy() {
     forgeHandler.removeCallbacks(forgeRequestSnapshot);
     forgeHandler.removeCallbacks(forgePollResult);
+    forgeFileExecutor.shutdownNow();
     super.onDestroy();
   }
 
@@ -1095,6 +1230,11 @@ def main() -> int:
         (java_text, "nativeRequestSceneSnapshot();", 3),
         (java_text, "nativePollSceneSnapshot();", 2),
         (java_text, "forgeInstallOverlay();", 1),
+        (java_text, "ACTION_OPEN_DOCUMENT", 1),
+        (java_text, "takePersistableUriPermission", 1),
+        (java_text, "forgeImportBlendUri", 2),
+        (java_text, "linked assets are not bundled", 1),
+        (java_text, "forgeFileExecutor.shutdownNow();", 1),
         (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
     ]
     for content, needle, expected in checks:
