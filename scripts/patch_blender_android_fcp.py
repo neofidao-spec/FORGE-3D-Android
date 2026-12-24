@@ -620,10 +620,7 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
 '''
 JAVA_IMPORTS = (
     "import android.os.Handler;\nimport android.os.Looper;\n"
-    "import android.content.Intent;\nimport android.net.Uri;\n"
-    "import android.database.Cursor;\nimport android.provider.OpenableColumns;\n"
-    "import java.io.File;\nimport java.io.FileInputStream;\nimport java.io.FileOutputStream;\n"
-    "import java.io.InputStream;\nimport java.util.UUID;\n"
+    "import java.io.FileInputStream;\nimport java.util.UUID;\n"
     "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\n"
     "import android.graphics.Color;\nimport android.graphics.drawable.GradientDrawable;\n"
     "import android.view.Gravity;\nimport android.widget.Button;\n"
@@ -1114,12 +1111,13 @@ def main() -> int:
 
     cpp = source / "intern/ghost/intern/GHOST_AndroidMain.cc"
     java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
+    manifest = source / "build_files/android/apk/app/src/main/AndroidManifest.xml"
     cmake = source / "source/creator/CMakeLists.txt"
     bridge_source = source / "source/creator/forge_android_bridge.cc"
     operator_source = source / "source/blender/editors/object/forge_object_transform.cc"
     queue_source = repo / "integration/native/ForgeCommandQueue.hpp"
     queue_target = source / "source/creator/ForgeCommandQueue.hpp"
-    if not cpp.is_file() or not java.is_file() or not cmake.is_file() or not queue_source.is_file():
+    if not cpp.is_file() or not java.is_file() or not manifest.is_file() or not cmake.is_file() or not queue_source.is_file():
         raise SystemExit("Pinned Blender Android source or FORGE queue header is missing")
 
     object_ops = source / "source/blender/editors/object/object_ops.cc"
@@ -1186,6 +1184,29 @@ def main() -> int:
                  '    creator_android.cc\n    forge_android_bridge.cc\n',
                  "creator CMake source")
     replace_once(java, 'import android.os.Bundle;\n', JAVA_IMPORTS, "Java imports")
+    # SAF is the only storage entry point; remove the upstream all-files-access flow.
+    java_source = java.read_text(encoding="utf-8")
+    java_source = java_source.replace("    requestAllFilesAccess();\n",
+                                      "    // SAF document picker; broad storage access is not required.\n")
+    method_start = java_source.find("  /* Scoped storage confines the app to its sandbox")
+    method_end = java_source.find("  /* Device and chip names", method_start)
+    if method_start < 0 or method_end < 0:
+        raise SystemExit("All-files-access method anchor changed; refusing unsafe partial removal")
+    java_source = java_source[:method_start] + java_source[method_end:]
+    java_source = java_source.replace("import android.os.Environment;\n", "")
+    java_source = java_source.replace("import android.provider.Settings;\n", "")
+    java.write_text(java_source, encoding="utf-8")
+
+    manifest_source = manifest.read_text(encoding="utf-8")
+    for permission in (
+        '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />\n',
+        '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />\n',
+        '    <!-- Blender reads and writes .blend files and their assets by path, so it needs\n         access to shared storage rather than the scoped, app-private sandbox. -->\n    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />\n',
+    ):
+        manifest_source = manifest_source.replace(permission, "")
+    if "MANAGE_EXTERNAL_STORAGE" in manifest_source:
+        raise SystemExit("MANAGE_EXTERNAL_STORAGE remains in the Blender manifest")
+    manifest.write_text(manifest_source, encoding="utf-8")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
                  '  private native int nativeSelectObject(String objectId);\n  private native int nativeSetObjectTransform(String objectId, float[] location, float[] rotationEuler, float[] scale);\n'
@@ -1204,6 +1225,7 @@ def main() -> int:
     # Verify the bridge is compiled into creator, not layered into GHOST.
     cpp_text = cpp.read_text(encoding="utf-8")
     java_text = java.read_text(encoding="utf-8")
+    manifest_text = manifest.read_text(encoding="utf-8")
     bridge_check = bridge_source.read_text(encoding="utf-8")
     cmake_text = cmake.read_text(encoding="utf-8")
     object_sources = object_cmake.read_text(encoding="utf-8")
@@ -1235,6 +1257,11 @@ def main() -> int:
         (java_text, "forgeImportBlendUri", 2),
         (java_text, "linked assets are not bundled", 1),
         (java_text, "forgeFileExecutor.shutdownNow();", 1),
+        (java_text, "requestAllFilesAccess", 0),
+        (java_text, "android.os.Environment", 0),
+        (manifest_text, "MANAGE_EXTERNAL_STORAGE", 0),
+        (manifest_text, "READ_EXTERNAL_STORAGE", 0),
+        (manifest_text, "WRITE_EXTERNAL_STORAGE", 0),
         (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
     ]
     for content, needle, expected in checks:
