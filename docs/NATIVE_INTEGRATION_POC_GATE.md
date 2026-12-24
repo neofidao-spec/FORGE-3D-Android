@@ -46,16 +46,20 @@ on Blender's owning thread, then publish read-only state back to Android.
   running instance through a native open-file event.
 - The upstream manifest requests `MANAGE_EXTERNAL_STORAGE`; the Activity
   opens Android's all-files-access settings page.
-- The current file path strategy is not a modern Storage Access Framework
-  implementation. Copying a content URI into cache can break relative texture
-  and linked-library paths.
+- A first SAF single-file import path is now patched into the native overlay:
+  it uses `ACTION_OPEN_DOCUMENT`, attempts to persist the read grant, copies
+  the selected file into app-private storage on a worker thread, syncs the
+  staged bytes, validates the 12-byte Blender header, then passes the local
+  path to Blender's existing open-file JNI method.
+- The UI explicitly warns that linked assets are not bundled. This does not
+  preserve relative textures, linked libraries, or external caches and is not
+  a complete project-folder workflow.
 
-**Consequence:** FORGE should prefer Android's Storage Access Framework
-(`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`) and preserve URI
-permissions. Native Blender currently expects filesystem paths, so a
-document-provider bridge needs its own tested staging/commit strategy. Do not
-silently copy projects and claim full path fidelity. Do not request all-files
-access by default without a product and policy review.
+**Consequence:** SAF single-file import is an initial, explicitly limited step.
+A folder-preserving project package and tested write-back/commit flow are still
+required before linked assets or reliable save are claimed. Do not silently
+copy projects and claim full path fidelity. Do not request all-files access by
+default without a product and policy review.
 
 ## 2. Build configuration discrepancy to resolve
 
@@ -160,9 +164,10 @@ Do not promise a frame rate, memory ceiling, or APK size until measured.
    integration plan; do not fork the entire Blender tree into FORGE yet.
 2. Build a tiny overlay experiment against the pinned Android Blender build.
 3. Prove viewport/overlay layering and touch routing.
-4. Add the typed command queue and prove transform + undo/redo.
-5. Prove save/reopen and external asset fidelity.
-6. Only then expand the custom workspace into project browser, inspector,
+4. Add SAF single-file import and prove the staged file opens in the live Blender runtime.
+5. Implement a folder-preserving project package workflow for relative assets.
+6. Implement Blender-native save and prove save/reopen plus external asset fidelity.
+7. Only then expand the custom workspace into project browser, inspector,
    object hierarchy, and contextual tool sheets.
 
-**Current result:** the minimal native overlay compiles into a signed arm64-v8a candidate APK. GitHub Actions run [51370546295](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51370546295) passed the pinned Blender lite build, APK structural audit, signature verification, and all six FCP JNI symbol checks. The APK is still a candidate only: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain untested.
+**Current result:** the minimal native overlay compiles into a signed arm64-v8a candidate APK. GitHub Actions run [51370546295](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51370546295) passed the pinned Blender lite build, APK structural audit, signature verification, and all six FCP JNI symbol checks. The APK is still a candidate only: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain untested. The SAF single-file import patch now exists in source, but must pass patcher regression and a new full Blender build before it can be considered part of a verified APK.
