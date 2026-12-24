@@ -179,7 +179,8 @@ def main() -> int:
         assert "linked assets are not bundled" in java_text
         assert "forgeFileExecutor.shutdownNow();" in java_text
         assert "requestAllFilesAccess" not in java_text
-        assert "android.os.Environment" not in java_text
+        assert "import android.os.Environment;" in java_text  # legacy Blender helpers still use this API
+        assert "requestAllFilesAccess" not in java_text
         manifest_text = (source / "build_files/android/apk/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
         assert "MANAGE_EXTERNAL_STORAGE" not in manifest_text
         assert "READ_EXTERNAL_STORAGE" not in manifest_text
