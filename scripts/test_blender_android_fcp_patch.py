@@ -173,6 +173,14 @@ def main() -> int:
         assert "Scene sync" in java_text
         assert "MOVE +X" in java_text
         assert "ACTION_OPEN_DOCUMENT" in java_text
+        assert "ACTION_OPEN_DOCUMENT_TREE" in java_text
+        assert "buildChildDocumentsUriUsingTree" in java_text
+        assert "FORGE_MAX_TREE_ENTRIES = 10000" in java_text
+        assert "FORGE_MAX_TREE_DEPTH = 16" in java_text
+        assert "FORGE_MAX_FILE_BYTES" in java_text
+        assert "FORGE_MAX_PROJECT_BYTES" in java_text
+        assert "multiple .blend files" in java_text
+        assert "folder assets staged" in java_text
         assert "takePersistableUriPermission" in java_text
         assert "forgeImportBlendUri" in java_text
         assert "forgeHasBlenderHeader" in java_text
