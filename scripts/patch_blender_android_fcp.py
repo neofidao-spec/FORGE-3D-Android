@@ -642,6 +642,11 @@ JAVA_FIELDS = r'''
   private TextView forgeStatus;
 
   private static final int FORGE_OPEN_DOCUMENT_REQUEST = 7301;
+  private static final int FORGE_OPEN_TREE_REQUEST = 7302;
+  private static final int FORGE_MAX_TREE_ENTRIES = 10000;
+  private static final int FORGE_MAX_TREE_DEPTH = 16;
+  private static final long FORGE_MAX_FILE_BYTES = 512L * 1024L * 1024L;
+  private static final long FORGE_MAX_PROJECT_BYTES = 1024L * 1024L * 1024L;
   private final ExecutorService forgeFileExecutor = Executors.newSingleThreadExecutor();
 
   private void forgeOpenDocumentPicker() {
