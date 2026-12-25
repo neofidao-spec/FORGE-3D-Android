@@ -1,7 +1,7 @@
 # Blender Android runtime artifact audit
 
-Audit date: 2026-12-23  
-Status: **static artifact verification passed; device/runtime integration not yet proven**
+Audit date: 2026-12-25  
+Status: **latest SAF-enabled static artifact verification passed; device/runtime integration not yet proven**
 
 ## Artifact provenance
 
@@ -44,10 +44,21 @@ The six JNI symbols verified in `libblender.so` are:
 
 ## Findings requiring remediation
 
-1. **Broad storage permission remains.** The APK manifest requests `MANAGE_EXTERNAL_STORAGE`. This is not acceptable as the default storage model for the FORGE product. SAF integration must preserve project assets and relative paths before removing the legacy permission.
+1. **Project-folder preservation remains incomplete.** The latest SAF path removes broad storage permissions and imports a single `.blend` file into app-private storage. It explicitly does not bundle relative textures, linked libraries, or external caches. A bounded folder import and verified write-back workflow are still required.
 2. **Python extension filename aliases remain.** Nine extension modules carry `darwin` in their filenames even though the ELF files are AArch64 Android binaries. Packaging includes alias fixes, but actual import and add-on startup still require an on-device runtime test.
 3. **The current app shell is a separate Android application.** Its application ID is `app.forge3d`, while the Blender candidate is `org.blender.blender`. The shell APK cannot simply load the candidate APK as a native library. The intended product must converge on one application and one Blender-owned native rendering surface. The first integration should patch the upstream `BlenderActivity` with a minimal FORGE control overlay; a separate Activity or app handoff is not an acceptable editor architecture.
 4. **Save/Open are not implemented in the native FCP dispatcher.** The command queue types exist, but the Blender-side dispatcher currently returns `COMMAND_NOT_IMPLEMENTED` for those commands. Do not expose these actions as functional until their Blender file APIs and SAF document staging are implemented and tested.
+
+## Latest build: SAF-enabled native overlay candidate
+
+- GitHub Actions native bridge contract run: [51509653802](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653802) — **success** (C++ queue tests with ASan/UBSan, protocol integrity, patcher regressions, Kotlin model compilation).
+- GitHub Actions Blender Lite build: [51509653795](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653795) — **success** (pinned Blender source build, APK structural audit, artifact upload).
+- FORGE source commit: `8d399b12b9e2a33209f04874a31f4ff028da049b`.
+- Pinned Blender source: `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
+- Artifact ID: `17738055491` (`blender-android-lite-candidate`); APK ABI `arm64-v8a`; package `org.blender.blender`.
+- APK size: `207680530` bytes; SHA-256: `2bf6b7646d2ec11a56b2a65bd41ab5370369cfd39a4cd8fb5eea1a0290ae3cde`.
+- Static audit: 143 ELF64 little-endian AArch64 native libraries; all six FCP JNI symbols present; `MANAGE_EXTERNAL_STORAGE` absent.
+- The nine Darwin-tagged extension filenames remain a packaging/runtime risk: ELF architecture passes, and Android import aliases are included, but actual Python extension import and add-on startup are not proven on-device.
 
 ## Follow-up build: native overlay candidate
 
@@ -57,7 +68,7 @@ The six JNI symbols verified in `libblender.so` are:
 - Artifact ZIP size: 205,447,138 bytes
 - APK SHA-256 from build manifest: `edd4310b9d4ea751790f2352794cbc63ea34d036c99fdd7d13d308408eb422b3`
 - ABI: `arm64-v8a`; min API 31; target API 34
-- The workflow compiled `BlenderActivity`, signed and verified the APK, ran the structural APK audit, and verified all six FCP JNI symbols listed above.
+- The workflow compiled `BlenderActivity`, signed and verified the APK, ran the structural APK audit, and verified all six FCP JNI symbols listed above. This earlier candidate predates the SAF permission migration and is superseded by the latest build above.
 - The source patch includes the minimal native FORGE overlay: scene sync, select active object, +X move, Undo, and Redo.
 
 This confirms a successful **build and static artifact checks** for the overlay candidate. It does not prove the overlay renders above the Vulkan surface, receives touch correctly, or that the commands work in a live Blender session. Device tests remain open.
