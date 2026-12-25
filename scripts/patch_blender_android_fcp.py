@@ -739,10 +739,10 @@ JAVA_FIELDS = r'''
         }
         String documentId = cursor.getString(idColumn);
         String rawName = cursor.getString(nameColumn);
-        String name = rawName == null ? "" : rawName.trim()
-            .replaceAll("[\\\\/:*?\"<>|]", "_")
-            .replaceAll("[^A-Za-z0-9._ -]", "_");
-        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name) ||
+            name.indexOf('/') >= 0 || name.indexOf('\\\\') >= 0 ||
+            name.matches(".*[\\\\p{Cntrl}].*")) {
           throw new java.io.IOException("Project contains an unsafe filename");
         }
         File child = new File(destination, name);
@@ -780,9 +780,11 @@ JAVA_FIELDS = r'''
           while ((count = input.read(buffer)) != -1) {
             fileBytes += count;
             copiedBytes[0] += count;
+            long freeBytes = destination.getUsableSpace();
             if (fileBytes > FORGE_MAX_FILE_BYTES ||
-                copiedBytes[0] > FORGE_MAX_PROJECT_BYTES) {
-              throw new java.io.IOException("Project exceeds import size limit");
+                copiedBytes[0] > FORGE_MAX_PROJECT_BYTES ||
+                (freeBytes > 0 && freeBytes < count + 128L * 1024L * 1024L)) {
+              throw new java.io.IOException("Project exceeds import limits or available storage");
             }
             output.write(buffer, 0, count);
           }
