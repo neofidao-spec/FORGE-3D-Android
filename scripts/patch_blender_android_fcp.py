@@ -740,9 +740,15 @@ JAVA_FIELDS = r'''
         String documentId = cursor.getString(idColumn);
         String rawName = cursor.getString(nameColumn);
         String name = rawName == null ? "" : rawName.trim();
+        boolean hasControlCharacter = false;
+        for (int i = 0; i < name.length(); i++) {
+          if (Character.isISOControl(name.charAt(i))) {
+            hasControlCharacter = true;
+            break;
+          }
+        }
         if (name.isEmpty() || ".".equals(name) || "..".equals(name) ||
-            name.indexOf('/') >= 0 || name.indexOf('\\\\') >= 0 ||
-            name.matches(".*[\\\\p{Cntrl}].*")) {
+            name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || hasControlCharacter) {
           throw new java.io.IOException("Project contains an unsafe filename");
         }
         File child = new File(destination, name);
