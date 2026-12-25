@@ -181,6 +181,10 @@ def main() -> int:
         assert "FORGE_MAX_PROJECT_BYTES" in java_text
         assert "multiple .blend files" in java_text
         assert "folder assets staged" in java_text
+        assert "Character.isISOControl" in java_text  # preserve Unicode asset names while rejecting control characters
+        assert "File.createTempFile(\"forge-import-\"" in java_text  # no collisions with user asset names
+        assert "destination.getUsableSpace()" in java_text  # preflight and streaming free-space guard
+        assert "temporary.length() != declaredSize" in java_text  # detect provider truncation or size drift
         assert "takePersistableUriPermission" in java_text
         assert "forgeImportBlendUri" in java_text
         assert "forgeHasBlenderHeader" in java_text
