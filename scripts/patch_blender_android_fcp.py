@@ -619,8 +619,8 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
 }
 '''
 JAVA_IMPORTS = (
-    "import android.os.Handler;\nimport android.os.Looper;\n"
-    "import java.io.FileInputStream;\nimport java.util.UUID;\n"
+    "import android.os.Handler;\nimport android.os.Looper;\nimport android.provider.DocumentsContract;\n"
+    "import java.io.FileInputStream;\nimport java.util.ArrayList;\nimport java.util.UUID;\n"
     "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\n"
     "import android.graphics.Color;\nimport android.graphics.drawable.GradientDrawable;\n"
     "import android.view.Gravity;\nimport android.widget.Button;\n"
@@ -656,6 +656,154 @@ JAVA_FIELDS = r'''
     catch (Exception ex) {
       forgeSetStatus("File picker unavailable: " + ex.getClass().getSimpleName());
     }
+  }
+
+  private void forgeOpenProjectFolderPicker() {
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+    try {
+      startActivityForResult(intent, FORGE_OPEN_TREE_REQUEST);
+    }
+    catch (Exception ex) {
+      forgeSetStatus("Folder picker unavailable: " + ex.getClass().getSimpleName());
+    }
+  }
+
+  private void forgeImportProjectTree(Uri treeUri) {
+    forgeSetStatus("Importing project folder and linked assets…");
+    forgeFileExecutor.execute(() -> {
+      File projectRoot = null;
+      try {
+        File projects = new File(getFilesDir(), "forge-projects");
+        if (!projects.isDirectory() && !projects.mkdirs()) {
+          throw new IllegalStateException("Cannot create private project directory");
+        }
+        projectRoot = new File(projects, UUID.randomUUID().toString());
+        if (!projectRoot.mkdirs()) throw new IllegalStateException("Cannot stage project folder");
+        int[] entries = {0};
+        long[] copiedBytes = {0L};
+        ArrayList<File> blendFiles = new ArrayList<>();
+        Uri rootUri = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+        forgeCopyProjectTree(treeUri, rootUri, projectRoot, 0, entries, copiedBytes, blendFiles);
+        if (blendFiles.size() != 1) {
+          throw new IllegalArgumentException(blendFiles.isEmpty()
+              ? "Folder must contain exactly one .blend file"
+              : "Folder contains multiple .blend files; select a folder with one project file");
+        }
+        final String projectPath = blendFiles.get(0).getAbsolutePath();
+        final String projectName = blendFiles.get(0).getName();
+        forgeHandler.post(() -> {
+          nativeOpenMainFile(projectPath);
+          forgeSetStatus("Opening " + projectName + " · folder assets staged");
+        });
+      }
+      catch (Exception ex) {
+        if (projectRoot != null) forgeDeleteProjectTree(projectRoot);
+        String message = ex.getMessage() == null
+            ? ex.getClass().getSimpleName() : ex.getMessage();
+        forgeHandler.post(() -> forgeSetStatus("Folder import failed: " + message));
+      }
+    });
+  }
+
+  private void forgeCopyProjectTree(Uri treeUri, Uri parentUri, File destination,
+      int depth, int[] entries, long[] copiedBytes, ArrayList<File> blendFiles)
+      throws java.io.IOException {
+    if (depth > FORGE_MAX_TREE_DEPTH) {
+      throw new java.io.IOException("Project folder nesting exceeds safety limit");
+    }
+    String parentId = DocumentsContract.getDocumentId(parentUri);
+    Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
+    String[] projection = {
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+        DocumentsContract.Document.COLUMN_SIZE
+    };
+    try (Cursor cursor = getContentResolver().query(childrenUri, projection, null, null, null)) {
+      if (cursor == null) throw new java.io.IOException("Cannot enumerate project folder");
+      int idColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+      int nameColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+      int mimeColumn = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE);
+      int sizeColumn = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE);
+      while (cursor.moveToNext()) {
+        if (++entries[0] > FORGE_MAX_TREE_ENTRIES) {
+          throw new java.io.IOException("Project contains too many files and folders");
+        }
+        String documentId = cursor.getString(idColumn);
+        String rawName = cursor.getString(nameColumn);
+        String name = rawName == null ? "" : rawName.trim()
+            .replaceAll("[\\\\/:*?\"<>|]", "_")
+            .replaceAll("[^A-Za-z0-9._ -]", "_");
+        if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+          throw new java.io.IOException("Project contains an unsafe filename");
+        }
+        File child = new File(destination, name);
+        if (child.exists()) throw new java.io.IOException("Duplicate project filename: " + name);
+        Uri childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId);
+        String mime = cursor.getString(mimeColumn);
+        if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+          if (depth >= FORGE_MAX_TREE_DEPTH) {
+            throw new java.io.IOException("Project folder nesting exceeds safety limit");
+          }
+          if (!child.mkdirs()) throw new java.io.IOException("Cannot create folder: " + name);
+          forgeCopyProjectTree(treeUri, childUri, child, depth + 1,
+              entries, copiedBytes, blendFiles);
+          continue;
+        }
+        long declaredSize = sizeColumn >= 0 && !cursor.isNull(sizeColumn)
+            ? cursor.getLong(sizeColumn) : -1L;
+        if (declaredSize > FORGE_MAX_FILE_BYTES) {
+          throw new java.io.IOException("Project file exceeds 512 MiB limit: " + name);
+        }
+        if (declaredSize > 0 &&
+            (declaredSize > FORGE_MAX_PROJECT_BYTES - copiedBytes[0] ||
+             child.getUsableSpace() < declaredSize + 128L * 1024L * 1024L)) {
+          throw new java.io.IOException("Insufficient storage for project folder");
+        }
+        File temporary = new File(destination, name + ".forgepart");
+        try (InputStream input = getContentResolver().openInputStream(childUri);
+             FileOutputStream output = new FileOutputStream(temporary)) {
+          if (input == null) throw new java.io.IOException("Cannot read project file: " + name);
+          byte[] buffer = new byte[64 * 1024];
+          int count;
+          long fileBytes = 0L;
+          while ((count = input.read(buffer)) != -1) {
+            fileBytes += count;
+            copiedBytes[0] += count;
+            if (fileBytes > FORGE_MAX_FILE_BYTES ||
+                copiedBytes[0] > FORGE_MAX_PROJECT_BYTES) {
+              throw new java.io.IOException("Project exceeds import size limit");
+            }
+            output.write(buffer, 0, count);
+          }
+          output.getFD().sync();
+        }
+        if (!temporary.renameTo(child)) {
+          temporary.delete();
+          throw new java.io.IOException("Cannot commit project file: " + name);
+        }
+        if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".blend")) {
+          if (child.length() < 12 || !forgeHasBlenderHeader(child)) {
+            throw new java.io.IOException("Invalid Blender project file: " + name);
+          }
+          blendFiles.add(child);
+        }
+      }
+    }
+  }
+
+  private void forgeDeleteProjectTree(File target) {
+    if (target == null || !target.exists()) return;
+    if (target.isDirectory()) {
+      File[] children = target.listFiles();
+      if (children != null) {
+        for (File child : children) forgeDeleteProjectTree(child);
+      }
+    }
+    target.delete();
   }
 
   private String forgeDocumentDisplayName(Uri uri) {
@@ -749,7 +897,8 @@ JAVA_FIELDS = r'''
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
-    if (requestCode != FORGE_OPEN_DOCUMENT_REQUEST) return;
+    if (requestCode != FORGE_OPEN_DOCUMENT_REQUEST &&
+        requestCode != FORGE_OPEN_TREE_REQUEST) return;
     if (resultCode != RESULT_OK || data == null || data.getData() == null) {
       forgeSetStatus("Open cancelled");
       return;
@@ -760,9 +909,10 @@ JAVA_FIELDS = r'''
       if (flags != 0) getContentResolver().takePersistableUriPermission(uri, flags);
     }
     catch (SecurityException ignored) {
-      // The imported private copy remains usable even if a provider grant is transient.
+      // The private staged copy remains usable if a provider grant is transient.
     }
-    forgeImportBlendUri(uri);
+    if (requestCode == FORGE_OPEN_TREE_REQUEST) forgeImportProjectTree(uri);
+    else forgeImportBlendUri(uri);
   }
 
   private void forgeSetStatus(String text) {
@@ -809,7 +959,7 @@ JAVA_FIELDS = r'''
 
     LinearLayout fileActions = new LinearLayout(this);
     fileActions.setOrientation(LinearLayout.HORIZONTAL);
-    fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));
+    fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));\n    fileActions.addView(forgeButton("OPEN FOLDER", view -> forgeOpenProjectFolderPicker()));
     forgePanel.addView(fileActions);
 
     forgeStatus = new TextView(this);
