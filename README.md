@@ -43,7 +43,7 @@ See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDRO
 
 ## Build status
 
-CI now produces an arm64-v8a Android Lite Blender runtime APK candidate from a pinned Android-port source revision, and runs native FCP contract tests. The latest verified candidate build completed successfully in GitHub Actions (run 51266108112). This is a build artifact and integration milestone—not proof of a finished FORGE Android application, working touch-first editor UI, reliable `.blend` round-trip, or Redmi Note 13 compatibility. The FCP native bridge currently has selection, transform, and Undo/Redo integration work under review; runtime behavior and UI invocation remain unverified on the target phone. Keep these gates open until an install-and-test record is available.
+CI now produces an arm64-v8a Android Lite Blender runtime APK candidate from a pinned Android-port source revision and runs native FCP contract tests. The latest SAF-enabled candidate built successfully in runs [51509653795](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653795) and [51509653802](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653802). Its static audit confirms all six FCP JNI symbols and no `MANAGE_EXTERNAL_STORAGE` permission. This is a build and integration milestone—not proof of a finished FORGE Android application, working touch-first editor UI, reliable `.blend` round-trip, or Redmi Note 13 compatibility. SAF currently imports one `.blend` file only; linked assets and native save are not implemented. Keep physical-device and project-fidelity gates open until an install-and-test record is available.
 
 ## Licensing
 
