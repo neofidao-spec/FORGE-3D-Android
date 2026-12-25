@@ -56,7 +56,9 @@ on Blender's owning thread, then publish read-only state back to Android.
 - The UI explicitly warns that linked assets are not bundled. This does not
   preserve relative textures, linked libraries, or external caches and is not
   a complete project-folder workflow. The latest patcher and manifest
-  migration tests pass; the new full APK build is still pending.
+  migration tests pass, and the SAF-enabled full APK candidate now builds
+  successfully. Its static audit confirms that `MANAGE_EXTERNAL_STORAGE` is
+  absent; folder preservation and write-back remain unimplemented.
 
 **Consequence:** SAF single-file import is an initial, explicitly limited step.
 A folder-preserving project package and tested write-back/commit flow are still
@@ -168,10 +170,10 @@ Do not promise a frame rate, memory ceiling, or APK size until measured.
    integration plan; do not fork the entire Blender tree into FORGE yet.
 2. Build a tiny overlay experiment against the pinned Android Blender build.
 3. Prove viewport/overlay layering and touch routing.
-4. Add SAF single-file import and prove the staged file opens in the live Blender runtime.
-5. Implement a folder-preserving project package workflow for relative assets.
-6. Implement Blender-native save and prove save/reopen plus external asset fidelity.
+4. SAF single-file import now compiles and passes static APK audit; next prove it opens in a live Blender runtime on-device.
+5. Implement bounded folder-preserving SAF import for relative assets, with deterministic handling when a folder contains multiple `.blend` files.
+6. Implement Blender-native save on Blender's owning thread, then copy the complete project tree back through SAF and prove save/reopen plus external-asset fidelity.
 7. Only then expand the custom workspace into project browser, inspector,
    object hierarchy, and contextual tool sheets.
 
-**Current result:** the minimal native overlay compiles into a signed arm64-v8a candidate APK. GitHub Actions run [51370546295](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51370546295) passed the pinned Blender lite build, APK structural audit, signature verification, and all six FCP JNI symbol checks. The follow-up SAF import and storage-permission patch is at source commit `1b311424e733d2e3edbfe8a56c00dabb69c90f9e`; the native bridge contract suite (including patcher regression, C++ sanitizers, and Kotlin compile) passed in [run 51497403353](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51497403353). Its full Blender APK build is pending in [run 51497403390](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51497403390). The candidate remains unproven on-device: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain untested.
+**Current result (2026-12-25):** the SAF-enabled native overlay candidate builds successfully from FORGE commit `8d399b12b9e2a33209f04874a31f4ff028da049b` against pinned Blender source `ee5957e36dc9330f84fa0b8569748f98b05233d9`. Native bridge contract run [51509653802](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653802) and Blender Lite build run [51509653795](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653795) both passed. Artifact `17738055491` contains a signed arm64-v8a APK (207,680,530 bytes; SHA-256 `2bf6b7646d2ec11a56b2a65bd41ab5370369cfd39a4cd8fb5eea1a0290ae3cde`). Static audit confirms 143 AArch64 ELF libraries, all six FCP JNI symbols, and no `MANAGE_EXTERNAL_STORAGE` permission. The single-file SAF importer remains limited: it does not preserve linked assets. The candidate remains unproven on-device: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, Python extension imports, and Redmi Note 13 performance remain untested.
