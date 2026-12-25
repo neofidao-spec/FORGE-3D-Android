@@ -776,7 +776,7 @@ JAVA_FIELDS = r'''
               availableBytes < declaredSize + 128L * 1024L * 1024L))) {
           throw new java.io.IOException("Insufficient storage for project folder");
         }
-        File temporary = new File(destination, name + ".forgepart");
+        File temporary = File.createTempFile("forge-import-", ".part", destination);
         try (InputStream input = getContentResolver().openInputStream(childUri);
              FileOutputStream output = new FileOutputStream(temporary)) {
           if (input == null) throw new java.io.IOException("Cannot read project file: " + name);
@@ -795,6 +795,10 @@ JAVA_FIELDS = r'''
             output.write(buffer, 0, count);
           }
           output.getFD().sync();
+        }
+        if (declaredSize >= 0 && temporary.length() != declaredSize) {
+          temporary.delete();
+          throw new java.io.IOException("Project file size changed during import: " + name);
         }
         if (!temporary.renameTo(child)) {
           temporary.delete();
