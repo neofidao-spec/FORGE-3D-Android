@@ -978,7 +978,8 @@ JAVA_FIELDS = r'''
 
     LinearLayout fileActions = new LinearLayout(this);
     fileActions.setOrientation(LinearLayout.HORIZONTAL);
-    fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));\n    fileActions.addView(forgeButton("OPEN FOLDER", view -> forgeOpenProjectFolderPicker()));
+    fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));
+    fileActions.addView(forgeButton("OPEN FOLDER", view -> forgeOpenProjectFolderPicker()));
     forgePanel.addView(fileActions);
 
     forgeStatus = new TextView(this);
