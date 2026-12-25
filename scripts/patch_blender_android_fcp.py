@@ -758,9 +758,11 @@ JAVA_FIELDS = r'''
         if (declaredSize > FORGE_MAX_FILE_BYTES) {
           throw new java.io.IOException("Project file exceeds 512 MiB limit: " + name);
         }
+        long availableBytes = destination.getUsableSpace();
         if (declaredSize > 0 &&
             (declaredSize > FORGE_MAX_PROJECT_BYTES - copiedBytes[0] ||
-             child.getUsableSpace() < declaredSize + 128L * 1024L * 1024L)) {
+             (availableBytes > 0 &&
+              availableBytes < declaredSize + 128L * 1024L * 1024L))) {
           throw new java.io.IOException("Insufficient storage for project folder");
         }
         File temporary = new File(destination, name + ".forgepart");
