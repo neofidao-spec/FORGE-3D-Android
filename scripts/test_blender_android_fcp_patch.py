@@ -205,6 +205,7 @@ def main() -> int:
         assert "forgeExportActiveProject" in java_text
         assert "forgeCopyPrivateTreeToDocuments" in java_text
         assert "DocumentsContract.createDocument" in java_text
+        assert "DocumentsContract.buildDocumentUriUsingTree(\\n            treeUri, DocumentsContract.getTreeDocumentId(treeUri))" in java_text
         assert "DocumentsContract.deleteDocument" in java_text
         assert "FORGE_MAX_TREE_ENTRIES" in java_text
         assert "FORGE_MAX_TREE_DEPTH" in java_text
