@@ -1,7 +1,18 @@
 # Blender Android runtime artifact audit
 
 Audit date: 2026-12-25  
-Status: **latest SAF-enabled static artifact verification passed; device/runtime integration not yet proven**
+Status: **SaveProject native backend compiles and passes static APK audit; device/runtime integration and save UX remain unproven**
+
+## Latest build: Blender-native SaveProject backend candidate (2026-12-26)
+
+- GitHub Actions Blender Lite build: [51934641693](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934641693) — **success**.
+- GitHub Actions native bridge contract tests: [51934647587](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934647587) — **success** (C++ queue tests with ASan/UBSan, protocol integrity, patcher regressions, Kotlin model compilation).
+- FORGE source commit: `67a584278ebf03f12c1882f61286dacc6c8c8f4f`; pinned Blender source: `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
+- Artifact ID: `17907426400`; package `org.blender.blender`; ABI `arm64-v8a`.
+- APK size: `207688722` bytes; SHA-256: `3bf8dcef3207780c4af259b7d47f3d3b344e430a8e54d5b99e152f26bac49147`.
+- Static audit: 143 ELF64 little-endian AArch64 libraries; APK signature verified by build workflow; `MANAGE_EXTERNAL_STORAGE` absent; seven FCP JNI symbols present, including `nativeSaveMainFile`.
+- SaveProject dispatcher invokes Blender's `WM_OT_save_as_mainfile` on the Blender owner thread, restricts output to the app-private UUID project workspace, requires the requested path to match Blender's active mainfile path, and verifies the saved file header and size before returning success.
+- **Important limit:** this is compile/static verification only. The UI still exposes no Save action, because SAF open does not yet provide a proven acknowledgement that Blender has loaded the staged project. SAF write-back/export, real save/reopen round-trip, linked-asset fidelity, and Redmi Note 13 testing remain open. This artifact is not a release APK.
 
 ## Artifact provenance
 
