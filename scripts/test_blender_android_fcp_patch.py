@@ -199,6 +199,21 @@ def main() -> int:
         assert "forgeImportBlendUri" in java_text
         assert "forgeStartOpenVerification" in java_text
         assert "forgeAwaitingProjectPath.equals(actualPath)" in java_text
+        assert "FORGE_EXPORT_TREE_REQUEST = 7303" in java_text
+        assert "ACTION_OPEN_DOCUMENT_TREE" in java_text
+        assert "FLAG_GRANT_WRITE_URI_PERMISSION" in java_text
+        assert "forgeExportActiveProject" in java_text
+        assert "forgeCopyPrivateTreeToDocuments" in java_text
+        assert "DocumentsContract.createDocument" in java_text
+        assert "DocumentsContract.deleteDocument" in java_text
+        assert "FORGE_MAX_TREE_ENTRIES" in java_text
+        assert "FORGE_MAX_TREE_DEPTH" in java_text
+        assert "FORGE_MAX_FILE_BYTES" in java_text
+        assert "FORGE_MAX_PROJECT_BYTES" in java_text
+        assert "MessageDigest.getInstance(\\"SHA-256\\")" in java_text
+        assert "sourceDigest.digest(), targetDigest.digest()" in java_text
+        assert "Save before export" in java_text
+        assert "Export verified" in java_text
         assert "forgeSaveButton.setEnabled(true)" in java_text
         assert "forgeSaveButton.setEnabled(false)" in java_text
         assert "SAVE LOCAL" in java_text
