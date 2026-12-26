@@ -1889,7 +1889,7 @@ def main() -> int:
         (java_text, "buildChildDocumentsUriUsingTree", 1),
         (java_text, "FORGE_MAX_TREE_ENTRIES = 10000", 1),
         (java_text, "FORGE_MAX_TREE_DEPTH = 16", 1),
-        (java_text, "FORGE_MAX_FILE_BYTES", 5),
+        (java_text, "FORGE_MAX_FILE_BYTES", 6),
         (java_text, "FORGE_MAX_PROJECT_BYTES", 4),
         (java_text, "takePersistableUriPermission", 2),
         (java_text, "forgeImportBlendUri", 2),
