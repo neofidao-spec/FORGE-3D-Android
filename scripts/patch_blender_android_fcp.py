@@ -1066,7 +1066,8 @@ JAVA_FIELDS = r'''
         }
         staged = null;
         final String importedPath = destination.getAbsolutePath();
-        forgeHandler.post(() -> forgeStartOpenVerification(importedPath, safeName));
+        forgeHandler.post(() -> forgeStartOpenVerification(importedPath,
+            safeName + " · single-file import; linked assets are not bundled"));
       }
       catch (Exception ex) {
         if (staged != null) staged.delete();
