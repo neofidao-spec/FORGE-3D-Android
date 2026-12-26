@@ -1,6 +1,6 @@
 # Native Integration POC Gate
 
-Status: **SaveProject backend builds successfully; open acknowledgement, save UX, SAF export, and all physical-device/live-runtime gates remain open**  
+Status: **open acknowledgement and guarded Save Local compile in a verified candidate; SAF export source added, latest CI and all physical-device/live-runtime gates remain open**  
 Source audited: `simfeo/blender` branch `android`, commit
 `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
 
@@ -58,8 +58,7 @@ on Blender's owning thread, then publish read-only state back to Android.
   total-project, free-space, and declared-versus-actual size limits.
 - Folder import is now included in the successfully built candidate at FORGE
   commit `edaa40c8b9867ae8a0c3ef82eeb6f1bb2276c6cd`. Static audit confirms
-  `MANAGE_EXTERNAL_STORAGE` is absent. The project tree is staged locally, but
-  Blender-native save and SAF write-back/export are not implemented.
+  `MANAGE_EXTERNAL_STORAGE` is absent. The project tree is staged locally. Blender-native SaveProject now compiles and the UI waits for an active-mainfile snapshot before enabling Save. A recursive SAF export implementation with SHA-256 read-back verification has been added on the integration branch; its latest CI and real provider round-trip remain pending.
 
 **Consequence:** the import path can stage linked project files while preserving
 relative layout, but that alone does not prove Blender resolves every external
@@ -171,12 +170,14 @@ Do not promise a frame rate, memory ceiling, or APK size until measured.
    integration plan; do not fork the entire Blender tree into FORGE yet.
 2. Build a tiny overlay experiment against the pinned Android Blender build.
 3. Prove viewport/overlay layering and touch routing.
-4. Bounded SAF folder import now compiles and passes static APK audit; next prove the staged project opens and resolves relative assets in a live Blender runtime.
-5. Blender-native SaveProject now compiles on the Blender owning thread, with a private-workspace path allowlist, active-mainfile path match, and verified output file. Next add a trustworthy open acknowledgement and expose Save only after the active project path is confirmed.
-6. Export the saved complete project tree through a write-granted SAF destination, with collision-safe folder creation and verified byte copies; prove save/reopen and external-asset fidelity.
+4. Bounded SAF folder import compiles and passes static APK audit; next prove the staged project opens and resolves relative assets in a live Blender runtime.
+5. Blender-native SaveProject compiles on the Blender owning thread, with a private-workspace path allowlist, active-mainfile path match, and verified output file. The Android UI waits for a matching active-mainfile snapshot before enabling Save; this acknowledgement must still be exercised in a live session.
+6. The integration branch now includes recursive SAF project export after a verified local save, collision-safe folder creation, path/size limits, and SHA-256 read-back checks. Latest export CI and a real document-provider round-trip are still pending; then prove save/reopen and external-asset fidelity.
 7. Only then expand the custom workspace into project browser, inspector,
    object hierarchy, and contextual tool sheets.
 
-**Latest SaveProject build result (2026-12-26):** Blender Lite build [51934641693](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934641693) and native bridge tests [51934647587](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934647587) passed at FORGE commit `67a584278ebf03f12c1882f61286dacc6c8c8f4f`. Artifact [17907426400](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934641693/artifacts/17907426400) contains the signed arm64-v8a candidate APK (207,688,722 bytes; SHA-256 `3bf8dcef3207780c4af259b7d47f3d3b344e430a8e54d5b99e152f26bac49147`). Static audit confirms 143 AArch64 ELF libraries, all seven FCP JNI symbols including `nativeSaveMainFile`, and no `MANAGE_EXTERNAL_STORAGE`. The backend dispatches Blender's native save operator and verifies the output, but the UI Save action is intentionally not exposed: the current SAF import path does not yet confirm that Blender has actually loaded the staged file. Open acknowledgement, SAF write-back/export, live save/reopen, linked-asset fidelity, and physical-device tests remain open. This candidate is not a release APK.
+**Latest verified runtime candidate (2026-12-26):** Blender Lite build [51959804749](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959804749) and native bridge tests [51959812081](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959812081) passed at FORGE commit `a81bccd112ce56c39acfdd7a0d3264fd8d2e508b`. Artifact [17917216119](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959804749/artifacts/17917216119) contains the signed arm64-v8a APK (207,692,818 bytes; SHA-256 `0900fbec5da3c5b9e78f09757824f61049a759d5ea1a1b687e7d014002575622`). Static audit confirms 143 AArch64 ELF libraries, all seven FCP JNI symbols including `nativeSaveMainFile`, and no `MANAGE_EXTERNAL_STORAGE`. This build includes the open acknowledgement polling and guarded `SAVE LOCAL` UI, but not the later SAF export source. It is not a release APK.
+
+**Current SAF export source (CI pending):** the integration branch adds an `EXPORT FOLDER` action that saves first, creates a new folder in a user-selected write-granted SAF tree, recursively preserves the app-private project tree, enforces path/size/depth/entry limits, re-reads exported files, and compares SHA-256 digests. Failed exports attempt reverse-order cleanup. The current branch's latest build and native patcher tests must pass before this code is considered build-verified; a physical SAF provider round-trip is still required.
 
 **Earlier folder-import result (2026-12-26):** the folder-import candidate built successfully from FORGE commit `edaa40c8b9867ae8a0c3ef82eeb6f1bb2276c6cd` against pinned Blender source `ee5957e36dc9330f84fa0b8569748f98b05233d9`. Blender Lite build [51717184563](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717184563) and native bridge tests [51717190047](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717190047) passed. Artifact [17822445992](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717184563/artifacts/17822445992) contains the signed arm64-v8a APK (207,680,530 bytes; SHA-256 `e943a21b208432eafea6b341ee4d6cb3da66d7bc2a214093491adbcca808c865`). Static audit confirms 143 AArch64 ELF libraries, all six FCP JNI symbols, and no `MANAGE_EXTERNAL_STORAGE` permission. Folder import is still import-only; Blender-native save, SAF export, live asset resolution, overlay/touch behavior, Python extension imports, and Redmi Note 13 performance remain untested. The candidate is not a release APK.
