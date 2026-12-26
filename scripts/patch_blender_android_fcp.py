@@ -14,6 +14,7 @@ import tempfile
 BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_main.hh"
 #include "DNA_layer_types.h"
 #include "DNA_action_types.h"
 #include "DEG_depsgraph.hh"
@@ -436,6 +437,12 @@ static bool forge_save_project(blender::bContext *context, const std::string &pa
                                std::uint64_t *saved_bytes)
 {
   if (context == nullptr || !forge_is_safe_project_path(path)) return false;
+  blender::Main *bmain = blender::CTX_data_main(context);
+  if (bmain == nullptr) return false;
+  const char *active_path = blender::BKE_main_blendfile_path(bmain);
+  /* Never let a delayed save request overwrite a different scene after an
+   * asynchronous OPEN event. The path must match the actually loaded project. */
+  if (active_path == nullptr || path != active_path) return false;
   blender::PointerRNA properties =
       blender::WM_operator_properties_create("WM_OT_save_as_mainfile");
   blender::PropertyRNA *filepath = blender::RNA_struct_find_property(&properties, "filepath");
