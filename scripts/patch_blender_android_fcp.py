@@ -1009,6 +1009,8 @@ JAVA_FIELDS = r'''
   }
 
   private void forgeImportProjectTree(Uri treeUri) {
+    if (forgeBusy) return;
+    forgeBusy = true;
     forgeSetStatus("Importing project folder and linked assets…");
     forgeFileExecutor.execute(() -> {
       File projectRoot = null;
@@ -1032,14 +1034,20 @@ JAVA_FIELDS = r'''
         }
         final String projectPath = blendFiles.get(0).getAbsolutePath();
         final String projectName = blendFiles.get(0).getName();
-        forgeHandler.post(() -> forgeStartOpenVerification(projectPath,
-            projectName + " · folder assets staged"));
+        forgeHandler.post(() -> {
+          forgeBusy = false;
+          forgeStartOpenVerification(projectPath,
+              projectName + " · folder assets staged");
+        });
       }
       catch (Exception ex) {
         if (projectRoot != null) forgeDeleteProjectTree(projectRoot);
         String message = ex.getMessage() == null
             ? ex.getClass().getSimpleName() : ex.getMessage();
-        forgeHandler.post(() -> forgeSetStatus("Folder import failed: " + message));
+        forgeHandler.post(() -> {
+          forgeBusy = false;
+          forgeSetStatus("Folder import failed: " + message);
+        });
       }
     });
   }
@@ -1198,6 +1206,8 @@ JAVA_FIELDS = r'''
   }
 
   private void forgeImportBlendUri(Uri uri) {
+    if (forgeBusy) return;
+    forgeBusy = true;
     forgeSetStatus("Importing .blend into private workspace…");
     forgeFileExecutor.execute(() -> {
       File staged = null;
@@ -1215,12 +1225,23 @@ JAVA_FIELDS = r'''
         projectRoot = new File(directory, UUID.randomUUID().toString());
         if (!projectRoot.mkdirs()) throw new IllegalStateException("Cannot stage project folder");
         staged = File.createTempFile("forge-import-", ".part", projectRoot);
+        if (staged.getUsableSpace() < 128L * 1024L * 1024L) {
+          throw new IllegalStateException("Insufficient free storage for safe import");
+        }
+        long importedBytes = 0L;
         try (InputStream input = getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(staged)) {
           if (input == null) throw new IllegalStateException("Provider returned no file stream");
           byte[] buffer = new byte[64 * 1024];
           int count;
-          while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+          while ((count = input.read(buffer)) != -1) {
+            importedBytes += count;
+            if (importedBytes > FORGE_MAX_FILE_BYTES ||
+                staged.getUsableSpace() < count + 128L * 1024L * 1024L) {
+              throw new IllegalStateException("Import exceeds file or free-space safety limit");
+            }
+            output.write(buffer, 0, count);
+          }
           output.getFD().sync();
         }
         if (staged.length() < 12 || !forgeHasBlenderHeader(staged)) {
@@ -1232,15 +1253,21 @@ JAVA_FIELDS = r'''
         }
         staged = null;
         final String importedPath = destination.getAbsolutePath();
-        forgeHandler.post(() -> forgeStartOpenVerification(importedPath,
-            safeName + " · single-file import; linked assets are not bundled"));
+        forgeHandler.post(() -> {
+          forgeBusy = false;
+          forgeStartOpenVerification(importedPath,
+              safeName + " · single-file import; linked assets are not bundled");
+        });
       }
       catch (Exception ex) {
         if (staged != null) staged.delete();
         if (projectRoot != null) forgeDeleteProjectTree(projectRoot);
         String message = ex.getMessage() == null ?
             ex.getClass().getSimpleName() : ex.getMessage();
-        forgeHandler.post(() -> forgeSetStatus("Open failed: " + message));
+        forgeHandler.post(() -> {
+          forgeBusy = false;
+          forgeSetStatus("Open failed: " + message);
+        });
       }
     });
   }
