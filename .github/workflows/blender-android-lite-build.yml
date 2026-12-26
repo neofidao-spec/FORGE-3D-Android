@@ -212,6 +212,7 @@ jobs:
             Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform \
             Java_org_blender_blender_BlenderActivity_nativeUndo \
             Java_org_blender_blender_BlenderActivity_nativeRedo \
+            Java_org_blender_blender_BlenderActivity_nativeSaveMainFile \
             Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot; do
             if ! grep -Fq "$symbol" "$RUNNER_TEMP/blender-dynsyms.txt"; then
               echo "Missing FORGE JNI symbol in libblender.so: $symbol" >&2
