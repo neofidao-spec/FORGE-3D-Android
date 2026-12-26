@@ -384,24 +384,35 @@ static bool forge_run_undo_redo(blender::bContext *context, const bool redo)
   const blender::wmOperatorStatus status = blender::WM_operator_name_call(
       context, operator_id, blender::wm::OpCallContext::ExecDefault, nullptr, nullptr);
   if (status != blender::OPERATOR_FINISHED) return false;
-  const std::string snapshot = forge_snapshot_json("00000000-0000-4000-8000-000000000000", context);
-  return snapshot.find("\"status\":\"SUCCEEDED\"") != std::string::npos;
+  return blender::CTX_data_view_layer(context) != nullptr &&
+         blender::CTX_data_scene(context) != nullptr;
 }
 
 
 static bool forge_is_safe_project_path(const std::string &path)
 {
-  static constexpr const char *prefixes[] = {
-      "/data/user/0/org.blender.blender/files/forge-projects/",
-      "/data/data/org.blender.blender/files/forge-projects/",
-  };
-  if (path.empty() || path.size() > 4096 || path.size() < 42 ||
+  static constexpr const char kUserPrefix[] = "/data/user/";
+  static constexpr const char kUserSuffix[] = "/org.blender.blender/files/forge-projects/";
+  static constexpr const char kDataPrefix[] = "/data/data/org.blender.blender/files/forge-projects/";
+  if (path.empty() || path.size() > 2048 || path.size() < 42 ||
       path.compare(path.size() - 6, 6, ".blend") != 0 ||
       path.find('\\') != std::string::npos) return false;
   std::size_t prefix_size = 0;
-  for (const char *prefix : prefixes) {
-    const std::size_t size = std::char_traits<char>::length(prefix);
-    if (path.compare(0, size, prefix) == 0) { prefix_size = size; break; }
+  const std::size_t data_prefix_len = std::char_traits<char>::length(kDataPrefix);
+  const std::size_t user_prefix_len = std::char_traits<char>::length(kUserPrefix);
+  const std::size_t user_suffix_len = std::char_traits<char>::length(kUserSuffix);
+  if (path.compare(0, data_prefix_len, kDataPrefix) == 0) {
+    prefix_size = data_prefix_len;
+  }
+  else if (path.compare(0, user_prefix_len, kUserPrefix) == 0) {
+    std::size_t id_end = user_prefix_len;
+    while (id_end < path.size() && path[id_end] >= '0' && path[id_end] <= '9') {
+      ++id_end;
+    }
+    if (id_end > user_prefix_len &&
+        path.compare(id_end, user_suffix_len, kUserSuffix) == 0) {
+      prefix_size = id_end + user_suffix_len;
+    }
   }
   if (prefix_size == 0) return false;
   const std::string relative = path.substr(prefix_size);
@@ -467,7 +478,7 @@ static bool forge_save_project(blender::bContext *context, const std::string &pa
   if (status != blender::OPERATOR_FINISHED) return false;
 
   struct stat info;
-  if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 12) return false;
+  if (lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 12) return false;
   std::ifstream input(path, std::ios::binary);
   char header[12] = {};
   input.read(header, sizeof(header));
@@ -570,18 +581,16 @@ static void forge_shutdown_queue()
   }
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*env*/,
-                                                                    jobject /*thiz*/)
+static jint forge_enqueue_command(forge::bridge::Command command)
 {
   std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
   if (!g_forge_queue) {
     return 0; /* Blender startup has not published its context yet. */
   }
-  /* UUID v4 has 48 bits available here; refuse rather than truncate/collide. */
   if (g_forge_outstanding >= kForgeMaxOutstanding) {
     return -8; /* Backpressure: caller must poll before submitting more work. */
   }
+  /* UUID v4 has 48 bits available here; refuse rather than truncate/collide. */
   if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) {
     return -7;
   }
@@ -594,13 +603,20 @@ Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*e
   forge::bridge::Request request;
   request.request_id = request_id;
   request.sequence = sequence;
-  request.command = forge::bridge::RequestSceneSnapshot{};
-  const forge::bridge::EnqueueStatus status = g_forge_queue->enqueue(std::move(request));
+  request.command = std::move(command);
+  const auto status = g_forge_queue->enqueue(std::move(request));
   if (status == forge::bridge::EnqueueStatus::Accepted) {
     ++g_forge_outstanding;
     return 1;
   }
   return -static_cast<jint>(status) - 1;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeRequestSceneSnapshot(JNIEnv * /*env*/,
+                                                                    jobject /*thiz*/)
+{
+  return forge_enqueue_command(forge::bridge::RequestSceneSnapshot{});
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -610,26 +626,13 @@ Java_org_blender_blender_BlenderActivity_nativeSelectObject(JNIEnv *env,
 {
   if (object_id == nullptr) return -1;
   const char *chars = env->GetStringUTFChars(object_id, nullptr);
-  if (chars == nullptr) return -2;
+  if (chars == nullptr) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return -2;
+  }
   const std::string id(chars);
   env->ReleaseStringUTFChars(object_id, chars);
-  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
-  if (!g_forge_queue) return 0;
-  if (g_forge_outstanding >= kForgeMaxOutstanding) return -8;
-  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) return -7;
-  forge::bridge::Request request;
-  request.sequence = ++g_forge_sequence;
-  char request_id[37];
-  std::snprintf(request_id, sizeof(request_id), "00000000-0000-4000-8000-%012llx",
-                static_cast<unsigned long long>(request.sequence));
-  request.request_id = request_id;
-  request.command = forge::bridge::SelectObject{id};
-  const auto status = g_forge_queue->enqueue(std::move(request));
-  if (status == forge::bridge::EnqueueStatus::Accepted) {
-    ++g_forge_outstanding;
-    return 1;
-  }
-  return -static_cast<jint>(status) - 1;
+  return forge_enqueue_command(forge::bridge::SelectObject{id});
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -644,14 +647,20 @@ Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform(JNIEnv *env,
   if (env->GetArrayLength(location) != 3 || env->GetArrayLength(rotation_euler) != 3 ||
       env->GetArrayLength(scale) != 3) return -2;
   const char *chars = env->GetStringUTFChars(object_id, nullptr);
-  if (chars == nullptr) return -3;
+  if (chars == nullptr) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return -3;
+  }
   const std::string id(chars);
   env->ReleaseStringUTFChars(object_id, chars);
   jfloat loc[3], rot[3], scl[3];
   env->GetFloatArrayRegion(location, 0, 3, loc);
   env->GetFloatArrayRegion(rotation_euler, 0, 3, rot);
   env->GetFloatArrayRegion(scale, 0, 3, scl);
-  if (env->ExceptionCheck()) return -4;
+  if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+    return -4;
+  }
 
   forge::bridge::SetObjectTransform transform;
   transform.object_id = id;
@@ -659,45 +668,7 @@ Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform(JNIEnv *env,
   transform.rotation_euler = {rot[0], rot[1], rot[2]};
   transform.scale = {scl[0], scl[1], scl[2]};
   if (!forge::bridge::is_valid_command(forge::bridge::Command{transform})) return -5;
-
-  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
-  if (!g_forge_queue) return 0;
-  if (g_forge_outstanding >= kForgeMaxOutstanding) return -8;
-  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) return -7;
-  forge::bridge::Request request;
-  request.sequence = ++g_forge_sequence;
-  char request_id[37];
-  std::snprintf(request_id, sizeof(request_id), "00000000-0000-4000-8000-%012llx",
-                static_cast<unsigned long long>(request.sequence));
-  request.request_id = request_id;
-  request.command = std::move(transform);
-  const auto status = g_forge_queue->enqueue(std::move(request));
-  if (status == forge::bridge::EnqueueStatus::Accepted) {
-    ++g_forge_outstanding;
-    return 1;
-  }
-  return -static_cast<jint>(status) - 1;
-}
-
-static jint forge_enqueue_command(forge::bridge::Command command)
-{
-  std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
-  if (!g_forge_queue) return 0;
-  if (g_forge_outstanding >= kForgeMaxOutstanding) return -8;
-  if (g_forge_sequence >= 0xFFFFFFFFFFFFULL) return -7;
-  forge::bridge::Request request;
-  request.sequence = ++g_forge_sequence;
-  char request_id[37];
-  std::snprintf(request_id, sizeof(request_id), "00000000-0000-4000-8000-%012llx",
-                static_cast<unsigned long long>(request.sequence));
-  request.request_id = request_id;
-  request.command = std::move(command);
-  const auto status = g_forge_queue->enqueue(std::move(request));
-  if (status == forge::bridge::EnqueueStatus::Accepted) {
-    ++g_forge_outstanding;
-    return 1;
-  }
-  return -static_cast<jint>(status) - 1;
+  return forge_enqueue_command(std::move(transform));
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -717,8 +688,12 @@ static std::string forge_jstring_to_utf8(JNIEnv *env, jstring value)
   std::string out;
   if (env == nullptr || value == nullptr) return out;
   const jsize length = env->GetStringLength(value);
+  if (length <= 0 || length > 2048) return out;
   const jchar *chars = env->GetStringChars(value, nullptr);
-  if (chars == nullptr) return out;
+  if (chars == nullptr) {
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    return out;
+  }
   out.reserve(static_cast<std::size_t>(length) * 3);
   for (jsize i = 0; i < length; ++i) {
     std::uint32_t cp = chars[i];
@@ -1122,14 +1097,21 @@ JAVA_FIELDS = r'''
           byte[] buffer = new byte[64 * 1024];
           int count;
           long fileBytes = 0L;
+          long bytesSinceSpaceCheck = 0L;
           while ((count = input.read(buffer)) != -1) {
             fileBytes += count;
             copiedBytes[0] += count;
-            long freeBytes = destination.getUsableSpace();
+            bytesSinceSpaceCheck += count;
             if (fileBytes > FORGE_MAX_FILE_BYTES ||
-                copiedBytes[0] > FORGE_MAX_PROJECT_BYTES ||
-                (freeBytes > 0 && freeBytes < count + 128L * 1024L * 1024L)) {
+                copiedBytes[0] > FORGE_MAX_PROJECT_BYTES) {
               throw new java.io.IOException("Project exceeds import limits or available storage");
+            }
+            if (bytesSinceSpaceCheck >= 16L * 1024L * 1024L) {
+              long freeBytes = destination.getUsableSpace();
+              bytesSinceSpaceCheck = 0L;
+              if (freeBytes > 0 && freeBytes < count + 128L * 1024L * 1024L) {
+                throw new java.io.IOException("Project exceeds import limits or available storage");
+              }
             }
             output.write(buffer, 0, count);
           }
@@ -1171,7 +1153,10 @@ JAVA_FIELDS = r'''
           new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null);
       if (cursor != null && cursor.moveToFirst()) {
         int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-        if (column >= 0) return cursor.getString(column);
+        if (column >= 0) {
+          String candidate = cursor.getString(column);
+          if (candidate != null && !candidate.trim().isEmpty()) return candidate;
+        }
       }
     }
     catch (Exception ignored) {
@@ -1214,9 +1199,14 @@ JAVA_FIELDS = r'''
       File projectRoot = null;
       try {
         String displayName = forgeDocumentDisplayName(uri);
-        String safeName = displayName.replaceAll("[^A-Za-z0-9._-]", "_");
+        String safeName = (displayName == null ? "project.blend" : displayName)
+            .replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safeName.startsWith(".")) safeName = "project" + safeName;
         if (!safeName.toLowerCase(java.util.Locale.ROOT).endsWith(".blend")) {
           throw new IllegalArgumentException("Selected file is not a .blend file");
+        }
+        if (safeName.length() > 180) {
+          safeName = safeName.substring(0, 174) + ".blend";
         }
         File directory = new File(getFilesDir(), "forge-projects");
         if (!directory.isDirectory() && !directory.mkdirs()) {
@@ -1229,6 +1219,7 @@ JAVA_FIELDS = r'''
           throw new IllegalStateException("Insufficient free storage for safe import");
         }
         long importedBytes = 0L;
+        long bytesSinceSpaceCheck = 0L;
         try (InputStream input = getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(staged)) {
           if (input == null) throw new IllegalStateException("Provider returned no file stream");
@@ -1236,9 +1227,16 @@ JAVA_FIELDS = r'''
           int count;
           while ((count = input.read(buffer)) != -1) {
             importedBytes += count;
-            if (importedBytes > FORGE_MAX_FILE_BYTES ||
-                staged.getUsableSpace() < count + 128L * 1024L * 1024L) {
+            bytesSinceSpaceCheck += count;
+            if (importedBytes > FORGE_MAX_FILE_BYTES) {
               throw new IllegalStateException("Import exceeds file or free-space safety limit");
+            }
+            if (bytesSinceSpaceCheck >= 16L * 1024L * 1024L) {
+              long freeBytes = staged.getUsableSpace();
+              bytesSinceSpaceCheck = 0L;
+              if (freeBytes > 0 && freeBytes < count + 128L * 1024L * 1024L) {
+                throw new IllegalStateException("Import exceeds file or free-space safety limit");
+              }
             }
             output.write(buffer, 0, count);
           }
@@ -1480,12 +1478,16 @@ JAVA_FIELDS = r'''
         if (forgeAwaitingProjectPath != null && ++forgeOpenPollAttempts < 60) {
           forgeHandler.postDelayed(forgeRequestSnapshot, 250);
         }
-        else {
+        else if (forgeAwaitingProjectPath != null) {
           forgeAwaitingProjectPath = null;
           forgeActiveProjectPath = "";
           if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
-          if ("Save before export".equals(forgePendingLabel)) forgePendingExportTreeUri = null;
+          if (forgeExportButton != null) forgeExportButton.setEnabled(false);
           forgeSetStatus(forgePendingLabel + " timed out · project open not confirmed");
+        }
+        else {
+          if ("Save before export".equals(forgePendingLabel)) forgePendingExportTreeUri = null;
+          forgeSetStatus(forgePendingLabel + " timed out");
         }
       }
     }
@@ -1605,6 +1607,12 @@ JAVA_FIELDS = r'''
         (float)scale.optDouble(0, 1.0),
         (float)scale.optDouble(1, 1.0),
         (float)scale.optDouble(2, 1.0)};
+    for (int i = 0; i < 3; i++) {
+      if (!Float.isFinite(loc[i]) || !Float.isFinite(rot[i]) || !Float.isFinite(scl[i])) {
+        forgeSetStatus("Active object transform contains non-finite value");
+        return;
+      }
+    }
     forgeSubmitMutation("Move object +0.25 X",
         nativeSetObjectTransform(objectId, loc, rot, scl));
   }
@@ -1641,6 +1649,7 @@ FORGE_OPERATOR_SOURCE = r'''/* SPDX-License-Identifier: GPL-2.0-or-later */
 /** FORGE atomic, undoable local-transform operator. */
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include "DNA_object_types.h"
 #include "BKE_context.hh"
@@ -1709,13 +1718,14 @@ void OBJECT_OT_forge_set_transform(wmOperatorType *ot)
   ot->flag = OPTYPE_REGISTER | OPTYPE_UNDO;
   ot->prop = RNA_def_string(ot->srna, "object_id", "", 129, "Object ID",
                             "FORGE session-scoped object identifier");
+  const float max_float = std::numeric_limits<float>::max();
   const float zero[3] = {0.0f, 0.0f, 0.0f};
-  RNA_def_float_array(ot->srna, "location", 3, zero, -1.0e20f, 1.0e20f,
+  RNA_def_float_array(ot->srna, "location", 3, zero, -max_float, max_float,
                       "Location", "Local location", -1000.0f, 1000.0f);
-  RNA_def_float_array(ot->srna, "rotation_euler", 3, zero, -1.0e20f, 1.0e20f,
+  RNA_def_float_array(ot->srna, "rotation_euler", 3, zero, -max_float, max_float,
                       "Rotation", "Local XYZ Euler radians", -6.2831853f, 6.2831853f);
   const float one[3] = {1.0f, 1.0f, 1.0f};
-  RNA_def_float_array(ot->srna, "scale", 3, one, -1.0e20f, 1.0e20f,
+  RNA_def_float_array(ot->srna, "scale", 3, one, -max_float, max_float,
                       "Scale", "Local scale", -1000.0f, 1000.0f);
 }
 }  // namespace blender::ed::object
