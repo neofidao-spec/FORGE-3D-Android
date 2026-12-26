@@ -1,18 +1,31 @@
 # Blender Android runtime artifact audit
 
 Audit date: 2026-12-25  
-Status: **SaveProject native backend compiles and passes static APK audit; device/runtime integration and save UX remain unproven**
+Status: **open acknowledgement and guarded Save Local compile in the latest verified candidate; complete SAF export source added, CI/device verification pending**
 
-## Latest build: Blender-native SaveProject backend candidate (2026-12-26)
+## Latest verified runtime candidate: open acknowledgement and guarded Save Local (2026-12-26)
 
-- GitHub Actions Blender Lite build: [51934641693](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934641693) — **success**.
-- GitHub Actions native bridge contract tests: [51934647587](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51934647587) — **success** (C++ queue tests with ASan/UBSan, protocol integrity, patcher regressions, Kotlin model compilation).
-- FORGE source commit: `67a584278ebf03f12c1882f61286dacc6c8c8f4f`; pinned Blender source: `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
-- Artifact ID: `17907426400`; package `org.blender.blender`; ABI `arm64-v8a`.
-- APK size: `207688722` bytes; SHA-256: `3bf8dcef3207780c4af259b7d47f3d3b344e430a8e54d5b99e152f26bac49147`.
-- Static audit: 143 ELF64 little-endian AArch64 libraries; APK signature verified by build workflow; `MANAGE_EXTERNAL_STORAGE` absent; seven FCP JNI symbols present, including `nativeSaveMainFile`.
-- SaveProject dispatcher invokes Blender's `WM_OT_save_as_mainfile` on the Blender owner thread, restricts output to the app-private UUID project workspace, requires the requested path to match Blender's active mainfile path, and verifies the saved file header and size before returning success.
-- **Important limit:** this is compile/static verification only. The UI still exposes no Save action, because SAF open does not yet provide a proven acknowledgement that Blender has loaded the staged project. SAF write-back/export, real save/reopen round-trip, linked-asset fidelity, and Redmi Note 13 testing remain open. This artifact is not a release APK.
+- Blender Lite build: [51959804749](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959804749) — **success**.
+- Native bridge and patcher tests: [51959812081](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959812081) — **success**.
+- FORGE commit: `a81bccd112ce56c39acfdd7a0d3264fd8d2e508b`; pinned Blender source: `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
+- Artifact ID: `17917216119`; package `org.blender.blender`; ABI `arm64-v8a`.
+- APK size: `207692818` bytes; SHA-256: `0900fbec5da3c5b9e78f09757824f61049a759d5ea1a1b687e7d014002575622`.
+- Artifact ZIP SHA-256: `ecfcd49d502e6be180d784cfdd272e687da75be028c45ba57c3cdd0b62a1c4dd`.
+- Static audit: 143 ELF64 little-endian AArch64 libraries; APK signature verified; `MANAGE_EXTERNAL_STORAGE` absent; all seven FCP JNI symbols present, including `nativeSaveMainFile`.
+- The Java activity waits for a Blender scene snapshot whose active mainfile path matches the staged SAF import before enabling `SAVE LOCAL`. The native save backend calls `WM_OT_save_as_mainfile` on Blender's owner thread, restricts the destination to the app-private UUID workspace, checks the active mainfile path, and verifies the output header and size.
+- **Important limit:** build/static verification is not live-runtime proof. This candidate does not include the later SAF export implementation. Save/open round-trip, linked-asset resolution, Vulkan overlay/touch behavior, Python extension imports, and physical Redmi Note 13 tests remain unproven. Not a release APK.
+
+## New source implementation: complete project-tree SAF export (CI pending)
+
+The current integration branch adds an `EXPORT FOLDER` flow:
+- Requests a user-selected SAF tree with write permission; no broad storage permission is added.
+- Saves the active Blender project first and only proceeds when the native save result is verified.
+- Creates a collision-safe export directory and recursively copies the complete private project workspace, preserving nested relative paths and Unicode filenames.
+- Enforces the existing entry, depth, per-file, and total-project caps; rejects paths outside the UUID workspace.
+- Re-reads every exported file and compares SHA-256 digests before reporting success; checks Blender headers for `.blend` files.
+- Attempts reverse-order cleanup of created documents if export fails; some document providers may not support rollback.
+
+The export source is **not yet considered build-verified**. Do not call export usable until the latest Blender build and native patcher tests pass and a real SAF provider round-trip is tested on device.
 
 ## Artifact provenance
 
@@ -55,10 +68,10 @@ The six JNI symbols verified in `libblender.so` are:
 
 ## Findings requiring remediation
 
-1. **Project-folder preservation remains incomplete.** The latest SAF path removes broad storage permissions and imports a single `.blend` file into app-private storage. It explicitly does not bundle relative textures, linked libraries, or external caches. A bounded folder import and verified write-back workflow are still required.
+1. **Project-folder round-trip remains unproven.** Bounded folder import preserves relative paths into app-private storage. A complete SAF export implementation has now been added on the integration branch, including per-file SHA-256 read-back verification, but its latest build/test run and a real document-provider round-trip are still pending. Asset resolution and fidelity must be validated in live Blender.
 2. **Python extension filename aliases remain.** Nine extension modules carry `darwin` in their filenames even though the ELF files are AArch64 Android binaries. Packaging includes alias fixes, but actual import and add-on startup still require an on-device runtime test.
 3. **The current app shell is a separate Android application.** Its application ID is `app.forge3d`, while the Blender candidate is `org.blender.blender`. The shell APK cannot simply load the candidate APK as a native library. The intended product must converge on one application and one Blender-owned native rendering surface. The first integration should patch the upstream `BlenderActivity` with a minimal FORGE control overlay; a separate Activity or app handoff is not an acceptable editor architecture.
-4. **Save/Open are not implemented in the native FCP dispatcher.** The command queue types exist, but the Blender-side dispatcher currently returns `COMMAND_NOT_IMPLEMENTED` for those commands. Do not expose these actions as functional until their Blender file APIs and SAF document staging are implemented and tested.
+4. **Open/save remain partially integrated.** SAF import calls Blender's native open event and the UI waits for an active-mainfile snapshot acknowledgement before enabling `SAVE LOCAL`. The Blender-native save backend is compiled and statically audited. Live open acknowledgement, save/reopen round-trip, and SAF export must still be exercised before these flows can be considered proven.
 
 ## Latest build: SAF folder-import native overlay candidate
 
