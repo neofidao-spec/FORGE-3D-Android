@@ -123,6 +123,11 @@ def main() -> int:
         assert "forge_run_undo_redo" in bridge_text
         assert "Java_org_blender_blender_BlenderActivity_nativeUndo" in bridge_text
         assert "Java_org_blender_blender_BlenderActivity_nativeRedo" in bridge_text
+        assert "Java_org_blender_blender_BlenderActivity_nativeSaveMainFile" in bridge_text
+        assert "forge_save_project" in bridge_text
+        assert "forge_is_safe_project_path" in bridge_text
+        assert "WM_OT_save_as_mainfile" in bridge_text
+        assert "SAVE_FAILED_OR_UNSAFE_PATH" in bridge_text
         assert "UNDO_UNAVAILABLE_OR_CANCELLED" in bridge_text
         assert "REDO_UNAVAILABLE_OR_CANCELLED" in bridge_text
         assert "snapshotRefreshed" in bridge_text
@@ -164,6 +169,7 @@ def main() -> int:
         java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
         java_text = java.read_text(encoding="utf-8")
         assert "nativePollSceneSnapshot();" in java_text
+        assert "nativeSaveMainFile(String path)" in java_text
         assert "forgeInstallOverlay();" in java_text
         assert "forgeSubmitMutation" in java_text
         assert "forgeMoveActiveObject" in java_text
