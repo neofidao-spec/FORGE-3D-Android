@@ -204,6 +204,8 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
     blender::BKE_lib_libblock_session_uid_ensure(&active_object->id);
   }
 
+  blender::Main *bmain = blender::CTX_data_main(context);
+  const char *project_path = bmain ? blender::BKE_main_blendfile_path(bmain) : "";
   const std::uint64_t revision = ++g_forge_snapshot_revision;
   std::string out;
   out.reserve(256 + count * 224);
@@ -211,7 +213,9 @@ static std::string forge_snapshot_json(const std::string &request_id, blender::b
   out += request_id;
   out += "\",\"snapshotRevision\":";
   forge_json_append_uint(out, revision);
-  out += ",\"scene\":\"";
+  out += ",\"projectPath\":\"";
+  forge_json_append_escaped(out, project_path);
+  out += "\",\"scene\":\"";
   forge_json_append_escaped(out, scene->id.name + 2);
   out += "\",\"totalObjectCount\":";
   forge_json_append_uint(out, static_cast<std::uint64_t>(total));
@@ -798,6 +802,11 @@ JAVA_FIELDS = r'''
   private boolean forgeBusy = false;
   private String forgePendingLabel = "";
   private String forgePendingError = "";
+  private long forgePendingSavedBytes = 0L;
+  private String forgeActiveProjectPath = "";
+  private String forgeAwaitingProjectPath = null;
+  private int forgeOpenPollAttempts = 0;
+  private Button forgeSaveButton;
   private JSONObject forgeLatestSnapshot = null;
   private LinearLayout forgePanel;
   private TextView forgeStatus;
@@ -860,10 +869,8 @@ JAVA_FIELDS = r'''
         }
         final String projectPath = blendFiles.get(0).getAbsolutePath();
         final String projectName = blendFiles.get(0).getName();
-        forgeHandler.post(() -> {
-          nativeOpenMainFile(projectPath);
-          forgeSetStatus("Opening " + projectName + " · folder assets staged");
-        });
+        forgeHandler.post(() -> forgeStartOpenVerification(projectPath,
+            projectName + " · folder assets staged"));
       }
       catch (Exception ex) {
         if (projectRoot != null) forgeDeleteProjectTree(projectRoot);
@@ -1059,11 +1066,7 @@ JAVA_FIELDS = r'''
         }
         staged = null;
         final String importedPath = destination.getAbsolutePath();
-        forgeHandler.post(() -> {
-          nativeOpenMainFile(importedPath);
-          forgeSetStatus("Opening " + safeName +
-              " · single-file import; linked assets are not bundled");
-        });
+        forgeHandler.post(() -> forgeStartOpenVerification(importedPath, safeName));
       }
       catch (Exception ex) {
         if (staged != null) staged.delete();
@@ -1141,6 +1144,9 @@ JAVA_FIELDS = r'''
     fileActions.setOrientation(LinearLayout.HORIZONTAL);
     fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));
     fileActions.addView(forgeButton("OPEN FOLDER", view -> forgeOpenProjectFolderPicker()));
+    forgeSaveButton = forgeButton("SAVE LOCAL", view -> forgeSaveActiveProject());
+    forgeSaveButton.setEnabled(false);
+    fileActions.addView(forgeSaveButton);
     forgePanel.addView(fileActions);
 
     forgeStatus = new TextView(this);
@@ -1167,6 +1173,7 @@ JAVA_FIELDS = r'''
     forgePendingLabel = label;
     forgePendingResults = expectedResults;
     forgePendingError = "";
+    forgePendingSavedBytes = 0L;
     forgePollAttempts = 0;
     forgeHandler.removeCallbacks(forgePollResult);
     forgeHandler.postDelayed(forgePollResult, 80);
@@ -1186,6 +1193,9 @@ JAVA_FIELDS = r'''
           if (result.has("objects")) {
             forgeLatestSnapshot = result;
           }
+          if (result.has("savedBytes")) {
+            forgePendingSavedBytes = result.optLong("savedBytes", 0L);
+          }
         }
         catch (Exception ex) {
           if (forgePendingError.isEmpty()) {
@@ -1199,10 +1209,34 @@ JAVA_FIELDS = r'''
           return;
         }
         forgeBusy = false;
+        if (forgeAwaitingProjectPath != null) {
+          String actualPath = forgeLatestSnapshot == null ? ""
+              : forgeLatestSnapshot.optString("projectPath", "");
+          if (forgeAwaitingProjectPath.equals(actualPath)) {
+            forgeActiveProjectPath = actualPath;
+            forgeAwaitingProjectPath = null;
+            if (forgeSaveButton != null) forgeSaveButton.setEnabled(true);
+            forgeSetStatus("Project loaded · " + new File(actualPath).getName() + " · Save enabled");
+            return;
+          }
+          if (++forgeOpenPollAttempts < 60) {
+            forgeSetStatus("Waiting for Blender to confirm project open…");
+            forgeHandler.postDelayed(forgeRequestSnapshot, 250);
+            return;
+          }
+          forgeAwaitingProjectPath = null;
+          forgeActiveProjectPath = "";
+          if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
+          forgeSetStatus("Project open not confirmed · Save remains disabled");
+          return;
+        }
         if (!forgePendingError.isEmpty()) {
           forgeSetStatus(forgePendingLabel + " failed: " + forgePendingError);
         }
-        else if (forgeLatestSnapshot != null) {
+        else if ("Save project".equals(forgePendingLabel) && forgePendingSavedBytes > 0L) {
+          forgeSetStatus("Saved locally · " + forgePendingSavedBytes + " bytes verified");
+        }
+        else if (forgeLatestSnapshot != null && !"Save project".equals(forgePendingLabel)) {
           forgeSetStatus(forgePendingLabel + " · snapshot received");
         }
         else {
@@ -1215,7 +1249,15 @@ JAVA_FIELDS = r'''
       }
       else {
         forgeBusy = false;
-        forgeSetStatus(forgePendingLabel + " timed out waiting for Blender");
+        if (forgeAwaitingProjectPath != null && ++forgeOpenPollAttempts < 60) {
+          forgeHandler.postDelayed(forgeRequestSnapshot, 250);
+        }
+        else {
+          forgeAwaitingProjectPath = null;
+          forgeActiveProjectPath = "";
+          if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
+          forgeSetStatus(forgePendingLabel + " timed out · project open not confirmed");
+        }
       }
     }
   };
@@ -1239,6 +1281,26 @@ JAVA_FIELDS = r'''
       }
     }
   };
+
+  private void forgeStartOpenVerification(String path, String projectName) {
+    forgeActiveProjectPath = "";
+    forgeAwaitingProjectPath = path;
+    forgeOpenPollAttempts = 0;
+    if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
+    nativeOpenMainFile(path);
+    forgeSetStatus("Opening " + projectName + " · waiting for Blender confirmation");
+    forgeHandler.postDelayed(forgeRequestSnapshot, 350);
+  }
+
+  private void forgeSaveActiveProject() {
+    if (forgeBusy || forgeActiveProjectPath.isEmpty()) return;
+    int status = nativeSaveMainFile(forgeActiveProjectPath);
+    if (status != 1) {
+      forgeSetStatus("Save request rejected (" + status + ")");
+      return;
+    }
+    forgeBeginPolling("Save project", status, 1);
+  }
 
   private JSONObject forgeFindActiveObject() {
     if (forgeLatestSnapshot == null) {
