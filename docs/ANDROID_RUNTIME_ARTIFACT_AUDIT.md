@@ -49,6 +49,18 @@ The six JNI symbols verified in `libblender.so` are:
 3. **The current app shell is a separate Android application.** Its application ID is `app.forge3d`, while the Blender candidate is `org.blender.blender`. The shell APK cannot simply load the candidate APK as a native library. The intended product must converge on one application and one Blender-owned native rendering surface. The first integration should patch the upstream `BlenderActivity` with a minimal FORGE control overlay; a separate Activity or app handoff is not an acceptable editor architecture.
 4. **Save/Open are not implemented in the native FCP dispatcher.** The command queue types exist, but the Blender-side dispatcher currently returns `COMMAND_NOT_IMPLEMENTED` for those commands. Do not expose these actions as functional until their Blender file APIs and SAF document staging are implemented and tested.
 
+## Latest build: SAF folder-import native overlay candidate
+
+- GitHub Actions Blender Lite build: [51717184563](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717184563) — **success** (pinned Blender source build, Java compilation, APK signature verification, structural audit, JNI symbol audit, artifact upload).
+- GitHub Actions native bridge contract tests: [51717190047](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717190047) — **success**.
+- FORGE source commit: `edaa40c8b9867ae8a0c3ef82eeb6f1bb2276c6cd`.
+- Pinned Blender source: `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
+- Artifact ID: `17822445992` (`blender-android-lite-candidate`); package `org.blender.blender`; ABI `arm64-v8a`.
+- APK size: `207680530` bytes; SHA-256: `e943a21b208432eafea6b341ee4d6cb3da66d7bc2a214093491adbcca808c865`.
+- Static audit: 143 ELF64 little-endian AArch64 native libraries; APK signature verified; all six FCP JNI symbols present; `MANAGE_EXTERNAL_STORAGE` absent.
+- SAF folder import stages a bounded project tree into app-private storage, preserves relative subfolders and Unicode filenames, enforces entry/depth/file/project size limits, and requires exactly one `.blend` file in the selected folder. This is import-only: no save-back/export to the original SAF tree yet.
+- This candidate supersedes earlier single-file-only candidates for source/build validation, but is still not device-certified.
+
 ## Latest build: SAF-enabled native overlay candidate
 
 - GitHub Actions native bridge contract run: [51509653802](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653802) — **success** (C++ queue tests with ASan/UBSan, protocol integrity, patcher regressions, Kotlin model compilation).
