@@ -1577,7 +1577,7 @@ def main() -> int:
         (bridge_check, "ED_OT_redo", 1),
         (bridge_check, "snapshotRefreshed", 1),
         (bridge_check, "WM_OT_save_as_mainfile", 2),
-        (bridge_check, "forge_is_safe_project_path", 2),
+        (bridge_check, "forge_is_safe_project_path", 3),
         (bridge_check, "forge_jstring_to_utf8", 2),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSaveMainFile", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
