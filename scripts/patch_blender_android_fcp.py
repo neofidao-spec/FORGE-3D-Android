@@ -1841,7 +1841,7 @@ def main() -> int:
         (java_text, "nativeSaveMainFile(String path)", 1),
         (java_text, "forgeInstallOverlay();", 1),
         (java_text, "new Intent(Intent.ACTION_OPEN_DOCUMENT);", 1),
-        (java_text, "new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);", 1),
+        (java_text, "new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);", 2),
         (java_text, "buildChildDocumentsUriUsingTree", 1),
         (java_text, "FORGE_MAX_TREE_ENTRIES = 10000", 1),
         (java_text, "FORGE_MAX_TREE_DEPTH = 16", 1),
