@@ -210,7 +210,7 @@ def main() -> int:
         assert "FORGE_MAX_TREE_DEPTH" in java_text
         assert "FORGE_MAX_FILE_BYTES" in java_text
         assert "FORGE_MAX_PROJECT_BYTES" in java_text
-        assert "MessageDigest.getInstance(\\"SHA-256\\")" in java_text
+        assert 'MessageDigest.getInstance("SHA-256")' in java_text
         assert "sourceDigest.digest(), targetDigest.digest()" in java_text
         assert "Save before export" in java_text
         assert "Export verified" in java_text
