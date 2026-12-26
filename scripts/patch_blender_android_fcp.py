@@ -891,7 +891,7 @@ JAVA_FIELDS = r'''
       if (++entries[0] > FORGE_MAX_TREE_ENTRIES) throw new java.io.IOException("Project contains too many entries");
       String name = child.getName();
       if (name.isEmpty() || ".".equals(name) || "..".equals(name) ||
-          name.indexOf('/') >= 0 || name.indexOf('\\\\') >= 0) {
+          name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
         throw new java.io.IOException("Unsafe project filename during export");
       }
       String canonical = child.getCanonicalPath();
@@ -972,7 +972,7 @@ JAVA_FIELDS = r'''
         File projectRoot = projectFile.getParentFile();
         File projectsRoot = new File(getFilesDir(), "forge-projects").getCanonicalFile();
         if (projectRoot == null || !projectRoot.getParentFile().equals(projectsRoot) ||
-            !projectRoot.getName().matches("[0-9a-fA-F-]{36}") ||
+            !projectRoot.getName().matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") ||
             !projectFile.isFile() || projectFile.length() < 12 || !forgeHasBlenderHeader(projectFile)) {
           throw new java.io.IOException("Active project is outside the managed workspace");
         }
@@ -1451,6 +1451,7 @@ JAVA_FIELDS = r'''
           forgeAwaitingProjectPath = null;
           forgeActiveProjectPath = "";
           if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
+          if ("Save before export".equals(forgePendingLabel)) forgePendingExportTreeUri = null;
           forgeSetStatus(forgePendingLabel + " timed out · project open not confirmed");
         }
       }
