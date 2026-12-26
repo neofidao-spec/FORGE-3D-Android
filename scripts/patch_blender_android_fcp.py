@@ -823,6 +823,7 @@ JAVA_FIELDS = r'''
   private final ExecutorService forgeFileExecutor = Executors.newSingleThreadExecutor();
 
   private void forgeOpenDocumentPicker() {
+    if (forgeBusy) return;
     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
     intent.addCategory(Intent.CATEGORY_OPENABLE);
     intent.setType("*/*");
@@ -837,6 +838,7 @@ JAVA_FIELDS = r'''
   }
 
   private void forgeOpenProjectFolderPicker() {
+    if (forgeBusy) return;
     Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -960,12 +962,13 @@ JAVA_FIELDS = r'''
     }
   }
 
-  private void forgeExportProjectTree(Uri treeUri) {
+  private void forgeExportProjectTree(Uri treeUri, String activeProjectPath) {
+    forgeBusy = true;
     forgeSetStatus("Exporting project and linked assets to selected folder…");
     forgeFileExecutor.execute(() -> {
       ArrayList<Uri> created = new ArrayList<>();
       try {
-        File projectFile = new File(forgeActiveProjectPath).getCanonicalFile();
+        File projectFile = new File(activeProjectPath).getCanonicalFile();
         File projectRoot = projectFile.getParentFile();
         File projectsRoot = new File(getFilesDir(), "forge-projects").getCanonicalFile();
         if (projectRoot == null || !projectRoot.getParentFile().equals(projectsRoot) ||
@@ -983,8 +986,11 @@ JAVA_FIELDS = r'''
         forgeCopyPrivateTreeToDocuments(projectRoot, exportRoot, projectRoot, 0, entries, bytes, created);
         final int exportedEntries = entries[0];
         final long exportedBytes = bytes[0];
-        forgeHandler.post(() -> forgeSetStatus("Export verified · " + exportedEntries +
-            " entries · " + exportedBytes + " bytes · " + exportName));
+        forgeHandler.post(() -> {
+          forgeBusy = false;
+          forgeSetStatus("Export verified · " + exportedEntries +
+              " entries · " + exportedBytes + " bytes · " + exportName);
+        });
       }
       catch (Exception ex) {
         for (int i = created.size() - 1; i >= 0; --i) {
@@ -992,7 +998,10 @@ JAVA_FIELDS = r'''
           catch (Exception ignored) { /* Provider may not support rollback. */ }
         }
         String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-        forgeHandler.post(() -> forgeSetStatus("Export failed; partial output cleanup attempted: " + message));
+        forgeHandler.post(() -> {
+          forgeBusy = false;
+          forgeSetStatus("Export failed; partial output cleanup attempted: " + message);
+        });
       }
     });
   }
@@ -1406,6 +1415,7 @@ JAVA_FIELDS = r'''
           return;
         }
         if (!forgePendingError.isEmpty()) {
+          if ("Save before export".equals(forgePendingLabel)) forgePendingExportTreeUri = null;
           forgeSetStatus(forgePendingLabel + " failed: " + forgePendingError);
         }
         else if (("Save project".equals(forgePendingLabel) ||
@@ -1414,7 +1424,7 @@ JAVA_FIELDS = r'''
           if ("Save before export".equals(forgePendingLabel) && forgePendingExportTreeUri != null) {
             Uri exportUri = forgePendingExportTreeUri;
             forgePendingExportTreeUri = null;
-            forgeExportProjectTree(exportUri);
+            forgeExportProjectTree(exportUri, forgeActiveProjectPath);
           }
         }
         else if ("Save before export".equals(forgePendingLabel) && forgePendingExportTreeUri != null) {
