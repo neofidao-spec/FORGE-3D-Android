@@ -807,12 +807,15 @@ JAVA_FIELDS = r'''
   private String forgeAwaitingProjectPath = null;
   private int forgeOpenPollAttempts = 0;
   private Button forgeSaveButton;
+  private Button forgeExportButton;
+  private Uri forgePendingExportTreeUri = null;
   private JSONObject forgeLatestSnapshot = null;
   private LinearLayout forgePanel;
   private TextView forgeStatus;
 
   private static final int FORGE_OPEN_DOCUMENT_REQUEST = 7301;
   private static final int FORGE_OPEN_TREE_REQUEST = 7302;
+  private static final int FORGE_EXPORT_TREE_REQUEST = 7303;
   private static final int FORGE_MAX_TREE_ENTRIES = 10000;
   private static final int FORGE_MAX_TREE_DEPTH = 16;
   private static final long FORGE_MAX_FILE_BYTES = 512L * 1024L * 1024L;
@@ -843,6 +846,146 @@ JAVA_FIELDS = r'''
     catch (Exception ex) {
       forgeSetStatus("Folder picker unavailable: " + ex.getClass().getSimpleName());
     }
+  }
+
+  private void forgeOpenExportFolderPicker() {
+    if (forgeBusy || forgeActiveProjectPath.isEmpty()) {
+      forgeSetStatus("Open and confirm a project before exporting");
+      return;
+    }
+    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION |
+        Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+    try {
+      startActivityForResult(intent, FORGE_EXPORT_TREE_REQUEST);
+    }
+    catch (Exception ex) {
+      forgeSetStatus("Export folder picker unavailable: " + ex.getClass().getSimpleName());
+    }
+  }
+
+  private void forgeExportActiveProject(Uri treeUri) {
+    if (forgeBusy || forgeActiveProjectPath.isEmpty()) return;
+    forgePendingExportTreeUri = treeUri;
+    int status = nativeSaveMainFile(forgeActiveProjectPath);
+    if (status != 1) {
+      forgePendingExportTreeUri = null;
+      forgeSetStatus("Export cancelled: local save request rejected (" + status + ")");
+      return;
+    }
+    forgeBeginPolling("Save before export", status, 1);
+    forgeSetStatus("Saving current Blender project before export…");
+  }
+
+  private void forgeCopyPrivateTreeToDocuments(File source, Uri parentUri, File projectRoot,
+      int depth, int[] entries, long[] copiedBytes, ArrayList<Uri> created)
+      throws java.io.IOException {
+    if (depth > FORGE_MAX_TREE_DEPTH) throw new java.io.IOException("Project nesting exceeds export limit");
+    File canonicalRoot = projectRoot.getCanonicalFile();
+    File[] children = source.listFiles();
+    if (children == null) throw new java.io.IOException("Cannot enumerate local project folder");
+    java.util.Arrays.sort(children, (left, right) -> left.getName().compareTo(right.getName()));
+    for (File child : children) {
+      if (++entries[0] > FORGE_MAX_TREE_ENTRIES) throw new java.io.IOException("Project contains too many entries");
+      String name = child.getName();
+      if (name.isEmpty() || ".".equals(name) || "..".equals(name) ||
+          name.indexOf('/') >= 0 || name.indexOf('\\\\') >= 0) {
+        throw new java.io.IOException("Unsafe project filename during export");
+      }
+      String canonical = child.getCanonicalPath();
+      if (!canonical.startsWith(canonicalRoot.getPath() + File.separator)) {
+        throw new java.io.IOException("Project contains a path outside its workspace");
+      }
+      if (child.isDirectory()) {
+        Uri directory = DocumentsContract.createDocument(getContentResolver(), parentUri,
+            DocumentsContract.Document.MIME_TYPE_DIR, name);
+        if (directory == null) throw new java.io.IOException("Provider refused folder: " + name);
+        created.add(directory);
+        forgeCopyPrivateTreeToDocuments(child, directory, projectRoot, depth + 1,
+            entries, copiedBytes, created);
+        continue;
+      }
+      if (!child.isFile()) throw new java.io.IOException("Unsupported project entry: " + name);
+      long length = child.length();
+      if (length < 0 || length > FORGE_MAX_FILE_BYTES ||
+          length > FORGE_MAX_PROJECT_BYTES - copiedBytes[0]) {
+        throw new java.io.IOException("Project export exceeds file or total size limit: " + name);
+      }
+      String mime = name.toLowerCase(java.util.Locale.ROOT).endsWith(".blend")
+          ? "application/x-blender" : "application/octet-stream";
+      Uri target = DocumentsContract.createDocument(getContentResolver(), parentUri, mime, name);
+      if (target == null) throw new java.io.IOException("Provider refused file: " + name);
+      created.add(target);
+      long written = 0L;
+      try (FileInputStream input = new FileInputStream(child);
+           java.io.OutputStream output = getContentResolver().openOutputStream(target, "w")) {
+        if (output == null) throw new java.io.IOException("Cannot write exported file: " + name);
+        byte[] buffer = new byte[64 * 1024];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+          written += count;
+          if (written > length || written > FORGE_MAX_FILE_BYTES) {
+            throw new java.io.IOException("Source file changed during export: " + name);
+          }
+          output.write(buffer, 0, count);
+        }
+        output.flush();
+      }
+      if (written != length) throw new java.io.IOException("Export byte count mismatch: " + name);
+      long verified = 0L;
+      try (java.io.InputStream input = getContentResolver().openInputStream(target)) {
+        if (input == null) throw new java.io.IOException("Cannot verify exported file: " + name);
+        byte[] buffer = new byte[64 * 1024];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+          verified += count;
+          if (verified > length) throw new java.io.IOException("Export verification size mismatch: " + name);
+        }
+      }
+      if (verified != length) throw new java.io.IOException("Export verification failed: " + name);
+      if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".blend") &&
+          (length < 12 || !forgeHasBlenderHeader(child))) {
+        throw new java.io.IOException("Invalid Blender project in export: " + name);
+      }
+      copiedBytes[0] += verified;
+    }
+  }
+
+  private void forgeExportProjectTree(Uri treeUri) {
+    forgeSetStatus("Exporting project and linked assets to selected folder…");
+    forgeFileExecutor.execute(() -> {
+      ArrayList<Uri> created = new ArrayList<>();
+      try {
+        File projectFile = new File(forgeActiveProjectPath).getCanonicalFile();
+        File projectRoot = projectFile.getParentFile();
+        File projectsRoot = new File(getFilesDir(), "forge-projects").getCanonicalFile();
+        if (projectRoot == null || !projectRoot.getParentFile().equals(projectsRoot) ||
+            !projectRoot.getName().matches("[0-9a-fA-F-]{36}") ||
+            !projectFile.isFile() || projectFile.length() < 12 || !forgeHasBlenderHeader(projectFile)) {
+          throw new java.io.IOException("Active project is outside the managed workspace");
+        }
+        String exportName = "FORGE-Project-" + UUID.randomUUID().toString().substring(0, 8);
+        Uri exportRoot = DocumentsContract.createDocument(getContentResolver(), treeUri,
+            DocumentsContract.Document.MIME_TYPE_DIR, exportName);
+        if (exportRoot == null) throw new java.io.IOException("Selected provider cannot create export folder");
+        created.add(exportRoot);
+        int[] entries = {0};
+        long[] bytes = {0L};
+        forgeCopyPrivateTreeToDocuments(projectRoot, exportRoot, projectRoot, 0, entries, bytes, created);
+        final int exportedEntries = entries[0];
+        final long exportedBytes = bytes[0];
+        forgeHandler.post(() -> forgeSetStatus("Export verified · " + exportedEntries +
+            " entries · " + exportedBytes + " bytes · " + exportName));
+      }
+      catch (Exception ex) {
+        for (int i = created.size() - 1; i >= 0; --i) {
+          try { DocumentsContract.deleteDocument(getContentResolver(), created.get(i)); }
+          catch (Exception ignored) { /* Provider may not support rollback. */ }
+        }
+        String message = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
+        forgeHandler.post(() -> forgeSetStatus("Export failed; partial output cleanup attempted: " + message));
+      }
+    });
   }
 
   private void forgeImportProjectTree(Uri treeUri) {
@@ -1081,6 +1224,23 @@ JAVA_FIELDS = r'''
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode == FORGE_EXPORT_TREE_REQUEST) {
+      if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+        forgeSetStatus("Export cancelled");
+        return;
+      }
+      Uri exportUri = data.getData();
+      try {
+        int flags = data.getFlags() &
+            (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        if (flags != 0) getContentResolver().takePersistableUriPermission(exportUri, flags);
+      }
+      catch (SecurityException ignored) {
+        // Export still proceeds while the picker grant remains active.
+      }
+      forgeExportActiveProject(exportUri);
+      return;
+    }
     if (requestCode != FORGE_OPEN_DOCUMENT_REQUEST &&
         requestCode != FORGE_OPEN_TREE_REQUEST) return;
     if (resultCode != RESULT_OK || data == null || data.getData() == null) {
@@ -1145,6 +1305,9 @@ JAVA_FIELDS = r'''
     fileActions.setOrientation(LinearLayout.HORIZONTAL);
     fileActions.addView(forgeButton("OPEN .BLEND", view -> forgeOpenDocumentPicker()));
     fileActions.addView(forgeButton("OPEN FOLDER", view -> forgeOpenProjectFolderPicker()));
+    forgeExportButton = forgeButton("EXPORT FOLDER", view -> forgeOpenExportFolderPicker());
+    forgeExportButton.setEnabled(false);
+    fileActions.addView(forgeExportButton);
     forgeSaveButton = forgeButton("SAVE LOCAL", view -> forgeSaveActiveProject());
     forgeSaveButton.setEnabled(false);
     fileActions.addView(forgeSaveButton);
@@ -1217,7 +1380,8 @@ JAVA_FIELDS = r'''
             forgeActiveProjectPath = actualPath;
             forgeAwaitingProjectPath = null;
             if (forgeSaveButton != null) forgeSaveButton.setEnabled(true);
-            forgeSetStatus("Project loaded · " + new File(actualPath).getName() + " · Save enabled");
+            if (forgeExportButton != null) forgeExportButton.setEnabled(true);
+            forgeSetStatus("Project loaded · " + new File(actualPath).getName() + " · Save and export enabled");
             return;
           }
           if (++forgeOpenPollAttempts < 60) {
@@ -1228,14 +1392,25 @@ JAVA_FIELDS = r'''
           forgeAwaitingProjectPath = null;
           forgeActiveProjectPath = "";
           if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
-          forgeSetStatus("Project open not confirmed · Save remains disabled");
+          if (forgeExportButton != null) forgeExportButton.setEnabled(false);
+          forgeSetStatus("Project open not confirmed · Save and export remain disabled");
           return;
         }
         if (!forgePendingError.isEmpty()) {
           forgeSetStatus(forgePendingLabel + " failed: " + forgePendingError);
         }
-        else if ("Save project".equals(forgePendingLabel) && forgePendingSavedBytes > 0L) {
+        else if (("Save project".equals(forgePendingLabel) ||
+                  "Save before export".equals(forgePendingLabel)) && forgePendingSavedBytes > 0L) {
           forgeSetStatus("Saved locally · " + forgePendingSavedBytes + " bytes verified");
+          if ("Save before export".equals(forgePendingLabel) && forgePendingExportTreeUri != null) {
+            Uri exportUri = forgePendingExportTreeUri;
+            forgePendingExportTreeUri = null;
+            forgeExportProjectTree(exportUri);
+          }
+        }
+        else if ("Save before export".equals(forgePendingLabel) && forgePendingExportTreeUri != null) {
+          forgePendingExportTreeUri = null;
+          forgeSetStatus("Export stopped: local save was not verified");
         }
         else if (forgeLatestSnapshot != null && !"Save project".equals(forgePendingLabel)) {
           forgeSetStatus(forgePendingLabel + " · snapshot received");
@@ -1288,6 +1463,7 @@ JAVA_FIELDS = r'''
     forgeAwaitingProjectPath = path;
     forgeOpenPollAttempts = 0;
     if (forgeSaveButton != null) forgeSaveButton.setEnabled(false);
+    if (forgeExportButton != null) forgeExportButton.setEnabled(false);
     nativeOpenMainFile(path);
     forgeSetStatus("Opening " + projectName + " · waiting for Blender confirmation");
     forgeHandler.postDelayed(forgeRequestSnapshot, 350);
