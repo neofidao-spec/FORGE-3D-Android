@@ -125,6 +125,8 @@ def main() -> int:
         assert "Java_org_blender_blender_BlenderActivity_nativeRedo" in bridge_text
         assert "Java_org_blender_blender_BlenderActivity_nativeSaveMainFile" in bridge_text
         assert "forge_save_project" in bridge_text
+        assert "BKE_main_blendfile_path(bmain)" in bridge_text
+        assert "path != active_path" in bridge_text
         assert "forge_is_safe_project_path" in bridge_text
         assert "WM_OT_save_as_mainfile" in bridge_text
         assert "SAVE_FAILED_OR_UNSAFE_PATH" in bridge_text
