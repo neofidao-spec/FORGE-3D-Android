@@ -977,7 +977,9 @@ JAVA_FIELDS = r'''
           throw new java.io.IOException("Active project is outside the managed workspace");
         }
         String exportName = "FORGE-Project-" + UUID.randomUUID().toString().substring(0, 8);
-        Uri exportRoot = DocumentsContract.createDocument(getContentResolver(), treeUri,
+        Uri selectedFolder = DocumentsContract.buildDocumentUriUsingTree(
+            treeUri, DocumentsContract.getTreeDocumentId(treeUri));
+        Uri exportRoot = DocumentsContract.createDocument(getContentResolver(), selectedFolder,
             DocumentsContract.Document.MIME_TYPE_DIR, exportName);
         if (exportRoot == null) throw new java.io.IOException("Selected provider cannot create export folder");
         created.add(exportRoot);
