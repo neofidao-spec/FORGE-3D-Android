@@ -917,6 +917,9 @@ JAVA_FIELDS = r'''
       if (target == null) throw new java.io.IOException("Provider refused file: " + name);
       created.add(target);
       long written = 0L;
+      java.security.MessageDigest sourceDigest;
+      try { sourceDigest = java.security.MessageDigest.getInstance("SHA-256"); }
+      catch (java.security.NoSuchAlgorithmException ex) { throw new java.io.IOException("SHA-256 unavailable", ex); }
       try (FileInputStream input = new FileInputStream(child);
            java.io.OutputStream output = getContentResolver().openOutputStream(target, "w")) {
         if (output == null) throw new java.io.IOException("Cannot write exported file: " + name);
@@ -924,6 +927,7 @@ JAVA_FIELDS = r'''
         int count;
         while ((count = input.read(buffer)) != -1) {
           written += count;
+          sourceDigest.update(buffer, 0, count);
           if (written > length || written > FORGE_MAX_FILE_BYTES) {
             throw new java.io.IOException("Source file changed during export: " + name);
           }
@@ -933,16 +937,21 @@ JAVA_FIELDS = r'''
       }
       if (written != length) throw new java.io.IOException("Export byte count mismatch: " + name);
       long verified = 0L;
+      java.security.MessageDigest targetDigest;
+      try { targetDigest = java.security.MessageDigest.getInstance("SHA-256"); }
+      catch (java.security.NoSuchAlgorithmException ex) { throw new java.io.IOException("SHA-256 unavailable", ex); }
       try (java.io.InputStream input = getContentResolver().openInputStream(target)) {
         if (input == null) throw new java.io.IOException("Cannot verify exported file: " + name);
         byte[] buffer = new byte[64 * 1024];
         int count;
         while ((count = input.read(buffer)) != -1) {
           verified += count;
+          targetDigest.update(buffer, 0, count);
           if (verified > length) throw new java.io.IOException("Export verification size mismatch: " + name);
         }
       }
-      if (verified != length) throw new java.io.IOException("Export verification failed: " + name);
+      if (verified != length || !java.util.Arrays.equals(sourceDigest.digest(), targetDigest.digest()))
+        throw new java.io.IOException("Export size or SHA-256 verification failed: " + name);
       if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".blend") &&
           (length < 12 || !forgeHasBlenderHeader(child))) {
         throw new java.io.IOException("Invalid Blender project in export: " + name);
