@@ -126,6 +126,8 @@ def main() -> int:
         assert "Java_org_blender_blender_BlenderActivity_nativeSaveMainFile" in bridge_text
         assert "forge_save_project" in bridge_text
         assert "BKE_main_blendfile_path(bmain)" in bridge_text
+        assert "forge_json_append_escaped(out, project_path)" in bridge_text
+        assert "\\\"projectPath\\\":" in bridge_text
         assert "path != active_path" in bridge_text
         assert "forge_is_safe_project_path" in bridge_text
         assert "WM_OT_save_as_mainfile" in bridge_text
@@ -195,6 +197,12 @@ def main() -> int:
         assert "temporary.length() != declaredSize" in java_text  # detect provider truncation or size drift
         assert "takePersistableUriPermission" in java_text
         assert "forgeImportBlendUri" in java_text
+        assert "forgeStartOpenVerification" in java_text
+        assert "forgeAwaitingProjectPath.equals(actualPath)" in java_text
+        assert "forgeSaveButton.setEnabled(true)" in java_text
+        assert "forgeSaveButton.setEnabled(false)" in java_text
+        assert "SAVE LOCAL" in java_text
+        assert "nativeSaveMainFile(forgeActiveProjectPath)" in java_text
         assert "forgeHasBlenderHeader" in java_text
         assert "linked assets are not bundled" in java_text
         assert "forgeFileExecutor.shutdownNow();" in java_text
