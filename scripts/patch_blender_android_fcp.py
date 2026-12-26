@@ -701,16 +701,52 @@ Java_org_blender_blender_BlenderActivity_nativeRedo(JNIEnv * /*env*/, jobject /*
   return forge_enqueue_command(forge::bridge::Redo{});
 }
 
+static std::string forge_jstring_to_utf8(JNIEnv *env, jstring value)
+{
+  std::string out;
+  if (env == nullptr || value == nullptr) return out;
+  const jsize length = env->GetStringLength(value);
+  const jchar *chars = env->GetStringChars(value, nullptr);
+  if (chars == nullptr) return out;
+  out.reserve(static_cast<std::size_t>(length) * 3);
+  for (jsize i = 0; i < length; ++i) {
+    std::uint32_t cp = chars[i];
+    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < length &&
+        chars[i + 1] >= 0xdc00 && chars[i + 1] <= 0xdfff) {
+      cp = 0x10000 + ((cp - 0xd800) << 10) + (chars[++i] - 0xdc00);
+    }
+    else if (cp >= 0xd800 && cp <= 0xdfff) {
+      cp = 0xfffd;
+    }
+    if (cp <= 0x7f) out.push_back(static_cast<char>(cp));
+    else if (cp <= 0x7ff) {
+      out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    }
+    else if (cp <= 0xffff) {
+      out.push_back(static_cast<char>(0xe0 | (cp >> 12)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    }
+    else {
+      out.push_back(static_cast<char>(0xf0 | (cp >> 18)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3f)));
+      out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3f)));
+      out.push_back(static_cast<char>(0x80 | (cp & 0x3f)));
+    }
+  }
+  env->ReleaseStringChars(value, chars);
+  return out;
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_org_blender_blender_BlenderActivity_nativeSaveMainFile(JNIEnv *env,
                                                             jobject /*thiz*/,
                                                             jstring path)
 {
   if (path == nullptr) return -1;
-  const char *chars = env->GetStringUTFChars(path, nullptr);
-  if (chars == nullptr) return -2;
-  const std::string project_path(chars);
-  env->ReleaseStringUTFChars(path, chars);
+  const std::string project_path = forge_jstring_to_utf8(env, path);
+  if (project_path.empty()) return -2;
   if (!forge_is_safe_project_path(project_path)) return -6;
   return forge_enqueue_command(forge::bridge::SaveProject{project_path});
 }
@@ -1542,6 +1578,7 @@ def main() -> int:
         (bridge_check, "snapshotRefreshed", 1),
         (bridge_check, "WM_OT_save_as_mainfile", 2),
         (bridge_check, "forge_is_safe_project_path", 2),
+        (bridge_check, "forge_jstring_to_utf8", 2),
         (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSaveMainFile", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 3),
