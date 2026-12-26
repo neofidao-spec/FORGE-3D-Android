@@ -1201,6 +1201,7 @@ JAVA_FIELDS = r'''
     forgeSetStatus("Importing .blend into private workspace…");
     forgeFileExecutor.execute(() -> {
       File staged = null;
+      File projectRoot = null;
       try {
         String displayName = forgeDocumentDisplayName(uri);
         String safeName = displayName.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -1211,7 +1212,9 @@ JAVA_FIELDS = r'''
         if (!directory.isDirectory() && !directory.mkdirs()) {
           throw new IllegalStateException("Cannot create private project directory");
         }
-        staged = new File(directory, UUID.randomUUID().toString() + ".importing");
+        projectRoot = new File(directory, UUID.randomUUID().toString());
+        if (!projectRoot.mkdirs()) throw new IllegalStateException("Cannot stage project folder");
+        staged = File.createTempFile("forge-import-", ".part", projectRoot);
         try (InputStream input = getContentResolver().openInputStream(uri);
              FileOutputStream output = new FileOutputStream(staged)) {
           if (input == null) throw new IllegalStateException("Provider returned no file stream");
@@ -1223,7 +1226,7 @@ JAVA_FIELDS = r'''
         if (staged.length() < 12 || !forgeHasBlenderHeader(staged)) {
           throw new IllegalArgumentException("Invalid Blender file header");
         }
-        File destination = new File(directory, UUID.randomUUID().toString() + ".blend");
+        File destination = new File(projectRoot, safeName);
         if (!staged.renameTo(destination)) {
           throw new IllegalStateException("Cannot commit imported project");
         }
@@ -1234,6 +1237,7 @@ JAVA_FIELDS = r'''
       }
       catch (Exception ex) {
         if (staged != null) staged.delete();
+        if (projectRoot != null) forgeDeleteProjectTree(projectRoot);
         String message = ex.getMessage() == null ?
             ex.getClass().getSimpleName() : ex.getMessage();
         forgeHandler.post(() -> forgeSetStatus("Open failed: " + message));
