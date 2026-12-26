@@ -197,6 +197,12 @@ def main() -> int:
         assert "temporary.length() != declaredSize" in java_text  # detect provider truncation or size drift
         assert "takePersistableUriPermission" in java_text
         assert "forgeImportBlendUri" in java_text
+        assert "projectRoot = new File(directory, UUID.randomUUID().toString())" in java_text
+        assert "new File(projectRoot, safeName)" in java_text
+        assert "importedBytes > FORGE_MAX_FILE_BYTES" in java_text
+        assert "staged.getUsableSpace()" in java_text
+        assert "forgeBusy = true;" in java_text
+        assert "forgeBusy = false;" in java_text
         assert "forgeStartOpenVerification" in java_text
         assert "forgeAwaitingProjectPath.equals(actualPath)" in java_text
         assert "FORGE_EXPORT_TREE_REQUEST = 7303" in java_text
