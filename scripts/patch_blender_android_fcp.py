@@ -1858,7 +1858,7 @@ def main() -> int:
         (java_text, "FORGE_MAX_TREE_DEPTH = 16", 1),
         (java_text, "FORGE_MAX_FILE_BYTES", 5),
         (java_text, "FORGE_MAX_PROJECT_BYTES", 4),
-        (java_text, "takePersistableUriPermission", 1),
+        (java_text, "takePersistableUriPermission", 2),
         (java_text, "forgeImportBlendUri", 2),
         (java_text, "linked assets are not bundled", 1),
         (java_text, "forgeFileExecutor.shutdownNow();", 1),
