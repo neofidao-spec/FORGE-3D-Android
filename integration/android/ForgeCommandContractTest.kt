@@ -54,5 +54,7 @@ fun main() {
         ) == "INVALID_ARGUMENT",
     )
     check(ForgeCommandValidator.validate(ForgeCommand.SaveProject("")) == "INVALID_ARGUMENT")
+    check(ForgeCommandValidator.validate(ForgeCommand.SaveProject("/data/user/0/org.blender.blender/files/forge-projects/00000000-0000-4000-8000-000000000001/scene.blend")) == null)
+    check(ForgeCommandValidator.validate(ForgeCommand.SaveProject("x".repeat(2049))) == "INVALID_ARGUMENT")
     println("FCP Kotlin contract tests passed")
 }
