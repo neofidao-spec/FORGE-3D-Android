@@ -43,7 +43,11 @@ See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDRO
 
 ## Build status
 
-CI now produces an arm64-v8a Android Lite Blender runtime APK candidate from a pinned Android-port source revision and runs native FCP contract tests. The latest SAF-enabled candidate built successfully in runs [51509653795](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653795) and [51509653802](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653802). Its static audit confirms all six FCP JNI symbols and no `MANAGE_EXTERNAL_STORAGE` permission. This is a build and integration milestone—not proof of a finished FORGE Android application, working touch-first editor UI, reliable `.blend` round-trip, or Redmi Note 13 compatibility. SAF currently imports one `.blend` file only; linked assets and native save are not implemented. Keep physical-device and project-fidelity gates open until an install-and-test record is available.
+CI produces a signed arm64-v8a Android Lite Blender runtime APK candidate from pinned Android-port source and runs native FCP contract tests. The latest candidate on FORGE commit `edaa40c8b9867ae8a0c3ef82eeb6f1bb2276c6cd` built successfully in [run 51717184563](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717184563); native contract tests passed in [run 51717190047](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717190047).
+
+The candidate is 207,680,530 bytes (SHA-256 `e943a21b208432eafea6b341ee4d6cb3da66d7bc2a214093491adbcca808c865`), package `org.blender.blender`, ABI `arm64-v8a`. Static audit confirms 143 AArch64 ELF libraries, all six FCP JNI symbols, APK signature verification, and no `MANAGE_EXTERNAL_STORAGE` permission. The build includes bounded SAF folder import into app-private storage, preserving relative subfolders and requiring exactly one `.blend` file.
+
+This is a **runtime candidate build**, not a finished FORGE application or a device-certified release. SAF folder import is not yet write-back: Blender-native save and export of the edited project tree through SAF are not implemented. Live Vulkan overlay/touch behavior, Blender command semantics, Python extension imports, `.blend` save/reopen, linked-asset fidelity, and Redmi Note 13 performance remain unverified. Keep PRs in draft and all physical-device/project-fidelity gates open.
 
 ## Licensing
 
