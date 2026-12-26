@@ -18,6 +18,21 @@ fun main() {
         ) == "INVALID_ARGUMENT",
     )
 
+    // Undo/Redo are intentionally payload-free FCP commands. Validate both
+    // the command and their complete request envelopes before JNI transport.
+    check(ForgeCommandValidator.validate(ForgeCommand.Undo) == null)
+    check(ForgeCommandValidator.validate(ForgeCommand.Redo) == null)
+    check(
+        ForgeRequestValidator.validate(
+            ForgeRequest(requestId = validId, sequence = 2L, command = ForgeCommand.Undo),
+        ) == null,
+    )
+    check(
+        ForgeRequestValidator.validate(
+            ForgeRequest(requestId = validId, sequence = 3L, command = ForgeCommand.Redo),
+        ) == null,
+    )
+
     check(ForgeCommandValidator.validate(ForgeCommand.SelectObject("Cube")) == null)
     check(ForgeCommandValidator.validate(ForgeCommand.SelectObject(" ")) == "INVALID_ARGUMENT")
 
@@ -39,5 +54,7 @@ fun main() {
         ) == "INVALID_ARGUMENT",
     )
     check(ForgeCommandValidator.validate(ForgeCommand.SaveProject("")) == "INVALID_ARGUMENT")
+    check(ForgeCommandValidator.validate(ForgeCommand.SaveProject("/data/user/0/org.blender.blender/files/forge-projects/00000000-0000-4000-8000-000000000001/scene.blend")) == null)
+    check(ForgeCommandValidator.validate(ForgeCommand.SaveProject("x".repeat(2049))) == "INVALID_ARGUMENT")
     println("FCP Kotlin contract tests passed")
 }
