@@ -31,6 +31,8 @@ BRIDGE_INCLUDES = r'''#include "BKE_context.hh"
 #include <cstdio>
 #include <deque>
 #include <exception>
+#include <fstream>
+#include <sys/stat.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -381,6 +383,94 @@ static bool forge_run_undo_redo(blender::bContext *context, const bool redo)
   return snapshot.find("\"status\":\"SUCCEEDED\"") != std::string::npos;
 }
 
+
+static bool forge_is_safe_project_path(const std::string &path)
+{
+  static constexpr const char *prefixes[] = {
+      "/data/user/0/org.blender.blender/files/forge-projects/",
+      "/data/data/org.blender.blender/files/forge-projects/",
+  };
+  if (path.empty() || path.size() > 4096 || path.size() < 42 ||
+      path.compare(path.size() - 6, 6, ".blend") != 0 ||
+      path.find('\\') != std::string::npos) return false;
+  std::size_t prefix_size = 0;
+  for (const char *prefix : prefixes) {
+    const std::size_t size = std::char_traits<char>::length(prefix);
+    if (path.compare(0, size, prefix) == 0) { prefix_size = size; break; }
+  }
+  if (prefix_size == 0) return false;
+  const std::string relative = path.substr(prefix_size);
+  const std::size_t first_end = relative.find('/');
+  const std::string first = relative.substr(0, first_end);
+  const std::size_t uuid_length = first.size() >= 36 ? 36 : 0;
+  if (uuid_length != 36 || first[8] != '-' || first[13] != '-' ||
+      first[18] != '-' || first[23] != '-') return false;
+  for (std::size_t i = 0; i < uuid_length; ++i) {
+    if (i == 8 || i == 13 || i == 18 || i == 23) continue;
+    const char ch = first[i];
+    if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') ||
+          (ch >= 'A' && ch <= 'F'))) return false;
+  }
+  if (first_end == std::string::npos) {
+    if (first.size() != 42 || first.compare(36, 6, ".blend") != 0) return false;
+  }
+  else if (first.size() != 36) {
+    return false;
+  }
+  std::size_t start = 0;
+  while (start < relative.size()) {
+    const std::size_t end = relative.find('/', start);
+    const std::string part = relative.substr(start, end == std::string::npos ?
+                                                       std::string::npos : end - start);
+    if (part.empty() || part == "." || part == "..") return false;
+    for (unsigned char ch : part) {
+      if (ch < 0x20 || ch == 0x7f || ch == '\\') return false;
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  return true;
+}
+
+static bool forge_save_project(blender::bContext *context, const std::string &path,
+                               std::uint64_t *saved_bytes)
+{
+  if (context == nullptr || !forge_is_safe_project_path(path)) return false;
+  blender::PointerRNA properties =
+      blender::WM_operator_properties_create("WM_OT_save_as_mainfile");
+  blender::PropertyRNA *filepath = blender::RNA_struct_find_property(&properties, "filepath");
+  blender::PropertyRNA *relative_remap =
+      blender::RNA_struct_find_property(&properties, "relative_remap");
+  blender::PropertyRNA *copy = blender::RNA_struct_find_property(&properties, "copy");
+  if (filepath == nullptr || relative_remap == nullptr || copy == nullptr) {
+    blender::WM_operator_properties_free(&properties);
+    return false;
+  }
+  blender::RNA_property_string_set(&properties, filepath, path.c_str());
+  blender::RNA_property_boolean_set(&properties, relative_remap, false);
+  blender::RNA_property_boolean_set(&properties, copy, false);
+  const blender::wmOperatorStatus status = blender::WM_operator_name_call(
+      context, "WM_OT_save_as_mainfile", blender::wm::OpCallContext::ExecDefault,
+      &properties, nullptr);
+  blender::WM_operator_properties_free(&properties);
+  if (status != blender::OPERATOR_FINISHED) return false;
+
+  struct stat info;
+  if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 12) return false;
+  std::ifstream input(path, std::ios::binary);
+  char header[12] = {};
+  input.read(header, sizeof(header));
+  if (input.gcount() != static_cast<std::streamsize>(sizeof(header)) ||
+      std::string(header, 7) != "BLENDER" ||
+      (header[7] != '_' && header[7] != '-') ||
+      (header[8] != 'v' && header[8] != 'V') ||
+      header[9] < '0' || header[9] > '9' ||
+      header[10] < '0' || header[10] > '9' ||
+      header[11] < '0' || header[11] > '9') return false;
+  if (saved_bytes != nullptr) *saved_bytes = static_cast<std::uint64_t>(info.st_size);
+  return true;
+}
+
 static void forge_drain_commands(blender::bContext *context)
 {
   std::shared_ptr<forge::bridge::CommandQueue> queue;
@@ -424,6 +514,20 @@ static void forge_drain_commands(blender::bContext *context)
             (completed ? "null" : (redo ? "\"REDO_UNAVAILABLE_OR_CANCELLED\""
                                         : "\"UNDO_UNAVAILABLE_OR_CANCELLED\"")) +
             ",\"snapshotRefreshed\":" + (completed ? "true" : "false") + "}");
+      }
+      else if (const auto *save = std::get_if<forge::bridge::SaveProject>(&request.command)) {
+        std::uint64_t saved_bytes = 0;
+        const bool saved = forge_save_project(context, save->document_token, &saved_bytes);
+        std::string result =
+            "{\"protocolVersion\":0,\"requestId\":\"" + request.request_id +
+            "\",\"status\":\"" + (saved ? "SUCCEEDED" : "FAILED") +
+            "\",\"error\":" + (saved ? "null" : "\"SAVE_FAILED_OR_UNSAFE_PATH\"");
+        if (saved) {
+          result += ",\"savedBytes\":";
+          forge_json_append_uint(result, saved_bytes);
+        }
+        result += "}";
+        forge_publish_result(std::move(result));
       }
       else {
         forge_publish_result(
@@ -564,7 +668,7 @@ Java_org_blender_blender_BlenderActivity_nativeSetObjectTransform(JNIEnv *env,
   return -static_cast<jint>(status) - 1;
 }
 
-static jint forge_enqueue_history_command(forge::bridge::Command command)
+static jint forge_enqueue_command(forge::bridge::Command command)
 {
   std::lock_guard<std::mutex> lock(g_forge_queue_mutex);
   if (!g_forge_queue) return 0;
@@ -588,13 +692,27 @@ static jint forge_enqueue_history_command(forge::bridge::Command command)
 extern "C" JNIEXPORT jint JNICALL
 Java_org_blender_blender_BlenderActivity_nativeUndo(JNIEnv * /*env*/, jobject /*thiz*/)
 {
-  return forge_enqueue_history_command(forge::bridge::Undo{});
+  return forge_enqueue_command(forge::bridge::Undo{});
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_org_blender_blender_BlenderActivity_nativeRedo(JNIEnv * /*env*/, jobject /*thiz*/)
 {
-  return forge_enqueue_history_command(forge::bridge::Redo{});
+  return forge_enqueue_command(forge::bridge::Redo{});
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_blender_blender_BlenderActivity_nativeSaveMainFile(JNIEnv *env,
+                                                            jobject /*thiz*/,
+                                                            jstring path)
+{
+  if (path == nullptr) return -1;
+  const char *chars = env->GetStringUTFChars(path, nullptr);
+  if (chars == nullptr) return -2;
+  const std::string project_path(chars);
+  env->ReleaseStringUTFChars(path, chars);
+  if (!forge_is_safe_project_path(project_path)) return -6;
+  return forge_enqueue_command(forge::bridge::SaveProject{project_path});
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -1384,7 +1502,7 @@ def main() -> int:
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
                  '  private native int nativeSelectObject(String objectId);\n  private native int nativeSetObjectTransform(String objectId, float[] location, float[] rotationEuler, float[] scale);\n'
-                 '  private native int nativeUndo();\n  private native int nativeRedo();\n  private native String nativePollSceneSnapshot();\n',
+                 '  private native int nativeUndo();\n  private native int nativeRedo();\n  private native int nativeSaveMainFile(String path);\n  private native String nativePollSceneSnapshot();\n',
                  "Java native declarations")
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
                  "Java diagnostic fields")
@@ -1422,9 +1540,13 @@ def main() -> int:
         (bridge_check, "ED_OT_undo", 1),
         (bridge_check, "ED_OT_redo", 1),
         (bridge_check, "snapshotRefreshed", 1),
+        (bridge_check, "WM_OT_save_as_mainfile", 2),
+        (bridge_check, "forge_is_safe_project_path", 2),
+        (bridge_check, "Java_org_blender_blender_BlenderActivity_nativeSaveMainFile", 1),
         (cmake_text, "    forge_android_bridge.cc", 1),
         (java_text, "nativeRequestSceneSnapshot();", 3),
         (java_text, "nativePollSceneSnapshot();", 2),
+        (java_text, "nativeSaveMainFile(String path)", 1),
         (java_text, "forgeInstallOverlay();", 1),
         (java_text, "new Intent(Intent.ACTION_OPEN_DOCUMENT);", 1),
         (java_text, "new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);", 1),
