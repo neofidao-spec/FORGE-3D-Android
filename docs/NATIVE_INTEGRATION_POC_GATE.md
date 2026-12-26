@@ -48,24 +48,25 @@ on Blender's owning thread, then publish read-only state back to Android.
   and the Activity opens Android's all-files-access settings page. The FORGE
   patcher now removes that request and the legacy read/write storage
   permissions, and removes the settings redirect.
-- A SAF single-file import path is patched into the native overlay: it uses
-  `ACTION_OPEN_DOCUMENT`, attempts to persist the read grant, copies the
-  selected file into app-private storage on a worker thread, syncs the staged
-  bytes, validates the 12-byte Blender header, then passes the local path to
-  Blender's existing open-file JNI method.
-- The UI explicitly warns that linked assets are not bundled. This does not
-  preserve relative textures, linked libraries, or external caches and is not
-  a complete project-folder workflow. The latest patcher and manifest
-  migration tests pass, and the SAF-enabled full APK candidate now builds
-  successfully. Its static audit confirms that `MANAGE_EXTERNAL_STORAGE` is
-  absent; folder preservation and write-back remain unimplemented.
+- Two SAF import paths are patched into the native overlay. Single-file import uses
+  `ACTION_OPEN_DOCUMENT`, stages the selected `.blend` in app-private storage,
+  and validates its Blender header. Folder import uses
+  `ACTION_OPEN_DOCUMENT_TREE`, persists the read grant when available, copies
+  the complete bounded folder tree into an app-private UUID workspace, retains
+  relative subfolders and Unicode filenames, and requires exactly one `.blend`
+  file in the selected tree. The recursive copy enforces entry, depth, per-file,
+  total-project, free-space, and declared-versus-actual size limits.
+- Folder import is now included in the successfully built candidate at FORGE
+  commit `edaa40c8b9867ae8a0c3ef82eeb6f1bb2276c6cd`. Static audit confirms
+  `MANAGE_EXTERNAL_STORAGE` is absent. The project tree is staged locally, but
+  Blender-native save and SAF write-back/export are not implemented.
 
-**Consequence:** SAF single-file import is an initial, explicitly limited step.
-A folder-preserving project package and tested write-back/commit flow are still
-required before linked assets or reliable save are claimed. Do not silently
-copy projects and claim full path fidelity. The FORGE-patched manifest must
-remain free of all-files access unless a separate product and policy review
-establishes a necessary exception.
+**Consequence:** the import path can stage linked project files while preserving
+relative layout, but that alone does not prove Blender resolves every external
+asset correctly. A tested save-back/export flow and a real open/edit/save/reopen
+round trip are still required. Do not claim asset fidelity before a live test.
+The FORGE-patched manifest must remain free of all-files access unless a
+separate product and policy review establishes a necessary exception.
 
 ## 2. Build configuration discrepancy to resolve
 
@@ -170,10 +171,10 @@ Do not promise a frame rate, memory ceiling, or APK size until measured.
    integration plan; do not fork the entire Blender tree into FORGE yet.
 2. Build a tiny overlay experiment against the pinned Android Blender build.
 3. Prove viewport/overlay layering and touch routing.
-4. SAF single-file import now compiles and passes static APK audit; next prove it opens in a live Blender runtime on-device.
-5. Implement bounded folder-preserving SAF import for relative assets, with deterministic handling when a folder contains multiple `.blend` files.
-6. Implement Blender-native save on Blender's owning thread, then copy the complete project tree back through SAF and prove save/reopen plus external-asset fidelity.
+4. Bounded SAF folder import now compiles and passes static APK audit; next prove the staged project opens and resolves relative assets in a live Blender runtime.
+5. Implement Blender-native save on Blender's owning thread, with a private-workspace path allowlist and verified output file before returning FCP success.
+6. Export the saved complete project tree through a write-granted SAF destination, with collision-safe folder creation and verified byte copies; prove save/reopen and external-asset fidelity.
 7. Only then expand the custom workspace into project browser, inspector,
    object hierarchy, and contextual tool sheets.
 
-**Current result (2026-12-25):** the SAF-enabled native overlay candidate builds successfully from FORGE commit `8d399b12b9e2a33209f04874a31f4ff028da049b` against pinned Blender source `ee5957e36dc9330f84fa0b8569748f98b05233d9`. Native bridge contract run [51509653802](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653802) and Blender Lite build run [51509653795](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51509653795) both passed. Artifact `17738055491` contains a signed arm64-v8a APK (207,680,530 bytes; SHA-256 `2bf6b7646d2ec11a56b2a65bd41ab5370369cfd39a4cd8fb5eea1a0290ae3cde`). Static audit confirms 143 AArch64 ELF libraries, all six FCP JNI symbols, and no `MANAGE_EXTERNAL_STORAGE` permission. The single-file SAF importer remains limited: it does not preserve linked assets. The candidate remains unproven on-device: overlay Z-order, touch routing, live command semantics, real `.blend` save/reopen, linked-asset fidelity, Python extension imports, and Redmi Note 13 performance remain untested.
+**Current result (2026-12-26):** the folder-import candidate built successfully from FORGE commit `edaa40c8b9867ae8a0c3ef82eeb6f1bb2276c6cd` against pinned Blender source `ee5957e36dc9330f84fa0b8569748f98b05233d9`. Blender Lite build [51717184563](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717184563) and native bridge tests [51717190047](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717190047) passed. Artifact [17822445992](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51717184563/artifacts/17822445992) contains the signed arm64-v8a APK (207,680,530 bytes; SHA-256 `e943a21b208432eafea6b341ee4d6cb3da66d7bc2a214093491adbcca808c865`). Static audit confirms 143 AArch64 ELF libraries, all six FCP JNI symbols, and no `MANAGE_EXTERNAL_STORAGE` permission. Folder import is still import-only; Blender-native save, SAF export, live asset resolution, overlay/touch behavior, Python extension imports, and Redmi Note 13 performance remain untested. The candidate is not a release APK.
