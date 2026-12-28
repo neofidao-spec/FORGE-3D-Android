@@ -135,3 +135,8 @@ This confirms a successful **build and static artifact checks** for the overlay 
 ## Integration decision
 
 Treat this artifact as a verified **native runtime candidate**, not as a FORGE release APK. Keep the Android shell PR separate and draft until its UI is migrated into the Blender-owned Activity and the POC gates in [NATIVE_INTEGRATION_POC_GATE.md](NATIVE_INTEGRATION_POC_GATE.md) pass.
+
+
+## Startup diagnostics instrumentation (2026-12-28)
+
+A draft patch adds persistent Java lifecycle checkpoints and uncaught-exception traces to `forge-startup-diagnostics.txt` under the app-specific external files directory. It records runtime extraction, Python setup, and entry/return around `NativeActivity.onCreate`. This is diagnostic instrumentation only: it cannot catch native SIGSEGV or prove Vulkan compatibility. Device startup remains unverified.
