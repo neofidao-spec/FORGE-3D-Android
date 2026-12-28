@@ -1,5 +1,18 @@
 # Blender Android runtime artifact audit
 
+# Latest verified candidate: SAF project import, Blender-native save, and folder export (2026-12-28)
+
+- Blender Lite build: [52269406119](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/52269406119) — **success**.
+- Native bridge contract tests: [52269406094](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/52269406094) — **success**.
+- FORGE source commit: `be89409412c8496505f1aad0cf43a04eb5ec9e45`; pinned Blender source: `ee5957e36dc9330f84fa0b8569748f98b05233d9`.
+- Artifact ID: `18038983986`; package `org.blender.blender`; ABI `arm64-v8a`.
+- APK size: `207696914` bytes; SHA-256: `63104346131010f9fa487ce1feee6f9cf1e775256af2cf277075e63586a1c945`.
+- Static audit: APK signature verification passed in CI; 143 ELF64 little-endian AArch64 native libraries; `MANAGE_EXTERNAL_STORAGE` absent; seven FCP JNI symbols present, including `nativeSaveMainFile`.
+- The patcher regression suite and native queue/protocol tests passed. The Blender Android activity compiled and the APK artifact uploaded successfully.
+- Source/build scope now includes bounded SAF project-tree import, Blender-owner-thread save backend, and SAF folder export with relative-path preservation and per-file SHA-256 read-back checks.
+- **Not proven:** real SAF provider import/export round-trip, live Blender save/reopen fidelity, linked asset resolution, Python extension imports, viewport/touch behavior, and physical Redmi Note 13 compatibility. Treat this as a build-verified runtime candidate, not a release.
+
+
 Audit date: 2026-12-25  
 Status: **open acknowledgement and guarded Save Local compile in the latest verified candidate; complete SAF export source added, CI/device verification pending**
 
