@@ -784,7 +784,7 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
 }
 '''
 JAVA_IMPORTS = (
-    "import android.os.Handler;\nimport android.os.Looper;\nimport android.os.Environment;\nimport android.provider.DocumentsContract;\n"
+    "import android.os.Handler;\nimport android.os.Looper;\nimport android.provider.DocumentsContract;\n"
     "import java.io.FileInputStream;\nimport java.util.ArrayList;\nimport java.util.UUID;\n"
     "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\n"
     "import android.graphics.Color;\nimport android.graphics.drawable.GradientDrawable;\n"
