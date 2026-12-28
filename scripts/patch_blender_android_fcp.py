@@ -1756,7 +1756,7 @@ JAVA_DIAGNOSA = r'''  /* Runs in its own process and never touches an outer stat
     private String deviceLine() {
       return Build.MANUFACTURER + " " + Build.MODEL + " sdk=" + Build.VERSION.SDK_INT
           + " vulkan1.1=" + getPackageManager().hasSystemFeature(
-              "android.hardware.vulkan.version", 0x401000) + "\\n";
+              "android.hardware.vulkan.version", 0x401000) + "\n";
     }
 
     private void testLibrary() {
@@ -1765,7 +1765,7 @@ JAVA_DIAGNOSA = r'''  /* Runs in its own process and never touches an outer stat
         output.setText(deviceLine() + "Library OK. Lanjut tombol 2.");
       }
       catch (Throwable error) {
-        output.setText(deviceLine() + "GAGAL: " + Log.getStackTraceString(error) + "\\n" + error);
+        output.setText(deviceLine() + "GAGAL: " + Log.getStackTraceString(error) + "\n" + error);
       }
     }
 
@@ -1776,10 +1776,10 @@ JAVA_DIAGNOSA = r'''  /* Runs in its own process and never touches an outer stat
             (android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
         for (android.app.ApplicationExitInfo exit :
              manager.getHistoricalProcessExitReasons(null, 0, 5)) {
-          text.append("\\nproses=").append(exit.getProcessName())
+          text.append("\nproses=").append(exit.getProcessName())
               .append(" reason=").append(exit.getReason())
               .append(" status=").append(exit.getStatus())
-              .append("\\n").append(exit.getDescription()).append('\\n');
+              .append("\n").append(exit.getDescription()).append('\n');
         }
       }
       catch (Exception ex) {
