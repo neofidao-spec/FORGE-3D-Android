@@ -39,8 +39,14 @@ import android.provider.Settings;
 public class BlenderActivity {
   private native void nativeOpenMainFile(String path);
   private String logPath = null;
-  void onCreate() {
-    requestAllFilesAccess();
+  void onCreate(Bundle state) {
+    /* Runtime files must exist before native Blender init reads them. */
+    extractRuntimeIfNeeded();
+    setUpPythonInterpreter();
+    chooseLogPath();
+    publishHardwareNames();
+    publishLaunchFile(getIntent());
+    super.onCreate(state);
     addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
   }
   /* Scoped storage confines the app to its sandbox, but Blender opens and saves
