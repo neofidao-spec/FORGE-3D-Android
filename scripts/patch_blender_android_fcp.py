@@ -785,7 +785,7 @@ Java_org_blender_blender_BlenderActivity_nativePollSceneSnapshot(JNIEnv *env,
 '''
 JAVA_IMPORTS = (
     "import android.os.Handler;\nimport android.os.Looper;\nimport android.provider.DocumentsContract;\n"
-    "import java.io.FileInputStream;\nimport java.util.ArrayList;\nimport java.util.UUID;\n"
+    "import java.io.FileInputStream;\nimport java.io.FileOutputStream;\nimport java.io.PrintWriter;\nimport java.io.StringWriter;\nimport java.util.ArrayList;\nimport java.util.UUID;\n"
     "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\n"
     "import android.graphics.Color;\nimport android.graphics.drawable.GradientDrawable;\n"
     "import android.view.Gravity;\nimport android.widget.Button;\n"
@@ -1841,12 +1841,62 @@ def main() -> int:
                  "Java native declarations")
     replace_once(java, '  private String logPath = null;\n', JAVA_FIELDS,
                  "Java diagnostic fields")
+    replace_once(java, '    /* Runtime files must exist before native Blender init reads them. */\\n'
+                 '    extractRuntimeIfNeeded();\\n    setUpPythonInterpreter();\\n',
+                 '    forgeInstallStartupDiagnostics();\\n    forgeStartupMark("onCreate:entered");\\n'
+                 '    /* Runtime files must exist before native Blender init reads them. */\\n'
+                 '    forgeStartupMark("runtime:extract:begin");\\n    extractRuntimeIfNeeded();\\n'
+                 '    forgeStartupMark("runtime:extract:complete");\\n    forgeStartupMark("python:setup:begin");\\n'
+                 '    setUpPythonInterpreter();\\n    forgeStartupMark("python:setup:complete");\\n',
+                 "Java startup diagnostics checkpoints", replace=True)
+    replace_once(java, '    publishLaunchFile(getIntent());\\n    super.onCreate(state);\\n',
+                 '    publishLaunchFile(getIntent());\\n    forgeStartupMark("native:super.onCreate:begin");\\n'
+                 '    super.onCreate(state);\\n    forgeStartupMark("native:super.onCreate:returned");\\n',
+                 "Java native startup checkpoints", replace=True)
     replace_once(java, JAVA_START,
                  '    addContentView(inputView, new ViewGroup.LayoutParams(1, 1));\n'
                  '    forgeInstallOverlay();\n'
                  '    forgeHandler.postDelayed(forgeRequestSnapshot, 1500);\n',
                  "Java startup overlay", replace=True)
-    replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
+    replace_once(java, '  /* Persist startup checkpoints so native startup failures can be narrowed down. */
+  private File forgeStartupLogFile() {
+    File dir = getExternalFilesDir(null);
+    if (dir == null) dir = getFilesDir();
+    return new File(dir, "forge-startup-diagnostics.txt");
+  }
+
+  private void forgeStartupMark(String phase) {
+    String line = System.currentTimeMillis() + " " + phase + "\\n";
+    try (FileOutputStream out = new FileOutputStream(forgeStartupLogFile(), true)) {
+      out.write(line.getBytes("UTF-8"));
+      out.flush();
+    }
+    catch (Exception ex) {
+      Log.e(TAG, "cannot persist startup checkpoint: " + phase, ex);
+    }
+    Log.i(TAG, "FORGE_STARTUP " + phase);
+  }
+
+  private void forgeInstallStartupDiagnostics() {
+    final Thread.UncaughtExceptionHandler previous =
+        Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+      forgeStartupMark("java:uncaught:" + thread.getName() + ":" + error.getClass().getName());
+      StringWriter trace = new StringWriter();
+      error.printStackTrace(new PrintWriter(trace));
+      try (FileOutputStream out = new FileOutputStream(forgeStartupLogFile(), true)) {
+        out.write(trace.toString().getBytes("UTF-8"));
+        out.flush();
+      }
+      catch (Exception ignored) {
+        Log.e(TAG, "cannot persist uncaught exception", ignored);
+      }
+      if (previous != null) previous.uncaughtException(thread, error);
+      else android.os.Process.killProcess(android.os.Process.myPid());
+    });
+  }
+
+  /** Invisible view whose InputConnection captures IME text. */\n',
                  JAVA_DESTROY, "Java lifecycle cleanup")
 
     # Verify the bridge is compiled into creator, not layered into GHOST.
@@ -1900,7 +1950,7 @@ def main() -> int:
         (manifest_text, "MANAGE_EXTERNAL_STORAGE", 0),
         (manifest_text, "READ_EXTERNAL_STORAGE", 0),
         (manifest_text, "WRITE_EXTERNAL_STORAGE", 0),
-        (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),
+        (java_text, "forgeHandler.postDelayed(forgeRequestSnapshot, 1500);", 1),\n        (java_text, "forgeInstallStartupDiagnostics();", 1),\n        (java_text, "runtime:extract:begin", 1),\n        (java_text, "runtime:extract:complete", 1),\n        (java_text, "native:super.onCreate:begin", 1),\n        (java_text, "native:super.onCreate:returned", 1),\n        (java_text, "forge-startup-diagnostics.txt", 1),
     ]
     for content, needle, expected in checks:
         if content.count(needle) != expected:
