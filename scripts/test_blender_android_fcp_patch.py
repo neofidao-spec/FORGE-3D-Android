@@ -230,6 +230,7 @@ def main() -> int:
         assert "linked assets are not bundled" in java_text
         assert "forgeFileExecutor.shutdownNow();" in java_text
         assert "requestAllFilesAccess" not in java_text
+        assert java_text.count("import android.os.Environment;") == 1
         assert "import android.os.Environment;" in java_text  # legacy Blender helpers still use this API
         assert "requestAllFilesAccess" not in java_text
         manifest_text = (source / "build_files/android/apk/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
