@@ -2,7 +2,7 @@
 
 FORGE 3D is a mobile-first 3D creation environment for Android. Its defining requirement is **real Blender project compatibility**: the application must use Blender's actual data model and file-handling implementation, not merely import/export a similarly named format.
 
-> **Development status: foundation / feasibility validation.** This repository does not yet contain a working Android application. No device compatibility, rendering performance, or `.blend` round-trip claim is made until it has been tested.
+ > **Development status: native runtime candidate / feasibility validation.** CI builds a signed arm64-v8a Blender Android runtime candidate with a minimal FORGE overlay, SAF import, guarded native Save Local, and a typed command bridge. It is not yet a finished FORGE editor or device-certified application; no `.blend` round-trip or performance claim is made.
 
 ## Product principles
 
@@ -15,7 +15,7 @@ FORGE 3D is a mobile-first 3D creation environment for Android. Its defining req
 
 ## Target device
 
-Initial validation target: Xiaomi Redmi Note 13 Pro 4G. The exact Android build, available memory, GPU driver, and thermal behavior must be recorded from the physical test device before setting compatibility guarantees.
+Initial validation target: Xiaomi Redmi Note 13. The exact model variant, Android build, available memory, GPU driver, and thermal behavior must be recorded from the physical test device before setting compatibility guarantees. Do not assume the Pro or 4G variant.
 
 ## Architecture direction
 
@@ -43,8 +43,17 @@ See [Architecture](docs/ARCHITECTURE.md), [Android port source audit](docs/ANDRO
 
 ## Build status
 
-There is no Android application build yet. The first CI gate now compiles and tests the standalone C++ command queue with AddressSanitizer/UndefinedBehaviorSanitizer and validates the FCP JSON schema. This does not build Blender, Kotlin, or an APK. The workflow and its exact scope are documented in the open integration POC pull request.
+CI has produced a signed arm64-v8a Blender Android Lite runtime candidate from pinned Android-port source. The latest verified build containing SAF open acknowledgement and guarded SAVE LOCAL is [run 51959804749](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959804749); native bridge and patcher tests passed in [run 51959812081](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959812081).
 
+- Artifact: [17917216119](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51959804749/artifacts/17917216119)
+- APK package: org.blender.blender; ABI: arm64-v8a
+- APK size: 207,692,818 bytes
+- APK SHA-256: 0900fbec5da3c5b9e78f09757824f61049a759d5ea1a1b687e7d014002575622
+- Static audit: 143 AArch64 ELF libraries, seven FCP JNI symbols, APK signature verified, and no MANAGE_EXTERNAL_STORAGE.
+
+The current integration branch additionally implements a SAF EXPORT FOLDER flow: save the active project first, recursively export the full app-private project tree, preserve relative subfolders, and verify each file with SHA-256 read-back. This newer export source is still awaiting its latest CI build/tests and a real SAF-provider test; do not treat it as verified yet.
+
+This is a runtime candidate build, not a finished FORGE application or device-certified release. Live Vulkan overlay/touch behavior, Blender command semantics, Python extension imports, .blend save/terminate/reopen, linked-asset fidelity, SAF provider behavior, and Redmi Note 13 performance remain unverified. Keep PRs in draft and all physical-device/project-fidelity gates open.
 ## Licensing
 
 Blender is GPL-licensed. The final distribution model and complete dependency/license inventory must be reviewed before publishing binaries or selecting a definitive project license. See [Licensing notes](docs/LICENSING.md).
@@ -66,3 +75,7 @@ Every implementation change should include:
 - explicit notes for known limitations and regressions.
 
 Do not mark a feature complete because its screen exists. It is complete only when the user flow works and its failure states are handled.
+
+## Blender Android runtime verification
+
+See [the runtime artifact audit](docs/ANDROID_RUNTIME_ARTIFACT_AUDIT.md) for the verified ARM64 candidate, exported FCP JNI symbols, and remaining device/storage integration gates. Static APK verification is not a physical-device certification.
