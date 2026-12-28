@@ -89,6 +89,8 @@ def fixture(root: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
     <!-- Blender reads and writes .blend files and their assets by path, so it needs
          access to shared storage rather than the scoped, app-private sandbox. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <application>
+    </application>
 </manifest>
 ''', encoding="utf-8")
     return source, cpp
@@ -178,6 +180,7 @@ def main() -> int:
         assert java_text.count("private void forgeExportCrashReport()") == 1
         assert "getHistoricalProcessExitReasons" in java_text
         assert "nativePollSceneSnapshot();" in java_text
+        assert java_text.count("public static class Diagnosa") == 1
         assert "nativeSaveMainFile(String path)" in java_text
         assert "forgeInstallOverlay();" in java_text
         assert "forgeSubmitMutation" in java_text
@@ -240,6 +243,7 @@ def main() -> int:
         assert "requestAllFilesAccess" not in java_text
         manifest_text = (source / "build_files/android/apk/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
         assert "MANAGE_EXTERNAL_STORAGE" not in manifest_text
+        assert manifest_text.count("BlenderActivity$Diagnosa") == 1
         assert "READ_EXTERNAL_STORAGE" not in manifest_text
         assert "WRITE_EXTERNAL_STORAGE" not in manifest_text
         second = run(source)

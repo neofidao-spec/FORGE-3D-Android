@@ -1722,6 +1722,91 @@ JAVA_CRASH_REPORT = r'''  /* Export the previous run's evidence to Downloads. Ru
   }
 
 '''
+JAVA_DIAGNOSA = r'''  /* Runs in its own process and never touches an outer static member, so opening it
+   * does not load libblender. */
+  public static class Diagnosa extends android.app.Activity {
+    private TextView output;
+
+    @Override
+    protected void onCreate(Bundle state) {
+      super.onCreate(state);
+      LinearLayout root = new LinearLayout(this);
+      root.setOrientation(LinearLayout.VERTICAL);
+      root.setPadding(32, 64, 32, 32);
+      addButton(root, "1. TES MUAT LIBRARY", view -> testLibrary());
+      addButton(root, "2. BUKA BLENDER",
+          view -> startActivity(new Intent(this, BlenderActivity.class)));
+      addButton(root, "3. LIHAT RIWAYAT CRASH", view -> showHistory());
+      output = new TextView(this);
+      output.setTextIsSelectable(true);
+      android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+      scroll.addView(output);
+      root.addView(scroll);
+      setContentView(root);
+      showHistory();
+    }
+
+    private void addButton(LinearLayout root, String label, View.OnClickListener action) {
+      Button button = new Button(this);
+      button.setText(label);
+      button.setOnClickListener(action);
+      root.addView(button);
+    }
+
+    private String deviceLine() {
+      return Build.MANUFACTURER + " " + Build.MODEL + " sdk=" + Build.VERSION.SDK_INT
+          + " vulkan1.1=" + getPackageManager().hasSystemFeature(
+              "android.hardware.vulkan.version", 0x401000) + "\\n";
+    }
+
+    private void testLibrary() {
+      try {
+        System.loadLibrary("blender");
+        output.setText(deviceLine() + "Library OK. Lanjut tombol 2.");
+      }
+      catch (Throwable error) {
+        output.setText(deviceLine() + "GAGAL: " + Log.getStackTraceString(error) + "\\n" + error);
+      }
+    }
+
+    private void showHistory() {
+      StringBuilder text = new StringBuilder(deviceLine());
+      try {
+        android.app.ActivityManager manager =
+            (android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+        for (android.app.ApplicationExitInfo exit :
+             manager.getHistoricalProcessExitReasons(null, 0, 5)) {
+          text.append("\\nproses=").append(exit.getProcessName())
+              .append(" reason=").append(exit.getReason())
+              .append(" status=").append(exit.getStatus())
+              .append("\\n").append(exit.getDescription()).append('\\n');
+        }
+      }
+      catch (Exception ex) {
+        text.append(ex);
+      }
+      output.setText(text);
+    }
+  }
+
+'''
+LAUNCHER_FILTER = (
+    '            <intent-filter>\n'
+    '                <action android:name="android.intent.action.MAIN" />\n'
+    '                <category android:name="android.intent.category.LAUNCHER" />\n'
+    '            </intent-filter>\n'
+)
+DIAGNOSA_ACTIVITY = (
+    '        <activity\n'
+    '            android:name="org.blender.blender.BlenderActivity$Diagnosa"\n'
+    '            android:label="Diagnosa"\n'
+    '            android:process=":diagnosa"\n'
+    '            android:taskAffinity="org.blender.blender.diagnosa"\n'
+    '            android:exported="true">\n'
+    + LAUNCHER_FILTER +
+    '        </activity>\n'
+)
+
 def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str, *, replace: bool = False) -> None:
     source = path.read_text(encoding="utf-8")
     if insertion.strip() in source:
@@ -1932,6 +2017,8 @@ def main() -> int:
     if "MANAGE_EXTERNAL_STORAGE" in manifest_source:
         raise SystemExit("MANAGE_EXTERNAL_STORAGE remains in the Blender manifest")
     manifest.write_text(manifest_source, encoding="utf-8")
+    # A second launcher icon; Blender keeps its own.
+    replace_once(manifest, '    </application>\n', DIAGNOSA_ACTIVITY, "diagnostic activity")
     replace_once(java, '  private native void nativeOpenMainFile(String path);\n',
                  '  private native int nativeRequestSceneSnapshot();\n'
                  '  private native int nativeSelectObject(String objectId);\n  private native int nativeSetObjectTransform(String objectId, float[] location, float[] rotationEuler, float[] scale);\n'
@@ -1951,6 +2038,8 @@ def main() -> int:
                  "Java crash report call")
     replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
                  JAVA_CRASH_REPORT, "Java crash report")
+    replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
+                 JAVA_DIAGNOSA, "Java diagnostic screen")
 
     # Verify the bridge is compiled into creator, not layered into GHOST.
     cpp_text = cpp.read_text(encoding="utf-8")
