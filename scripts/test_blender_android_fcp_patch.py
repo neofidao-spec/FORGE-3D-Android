@@ -40,6 +40,7 @@ public class BlenderActivity {
   private native void nativeOpenMainFile(String path);
   private String logPath = null;
   void onCreate() {
+    /* Runtime files must exist before native Blender init reads them. */
     requestAllFilesAccess();
     addContentView(inputView, new ViewGroup.LayoutParams(1, 1));
   }
@@ -172,6 +173,10 @@ def main() -> int:
         assert "forge_android_bridge.cc" in cmake
         java = source / "build_files/android/apk/app/src/main/java/org/blender/blender/BlenderActivity.java"
         java_text = java.read_text(encoding="utf-8")
+        assert java_text.count("    forgeExportCrashReport();\n") == 1
+        assert java_text.index("    forgeExportCrashReport();\n") < java_text.index("Runtime files must exist")
+        assert java_text.count("private void forgeExportCrashReport()") == 1
+        assert "getHistoricalProcessExitReasons" in java_text
         assert "nativePollSceneSnapshot();" in java_text
         assert "nativeSaveMainFile(String path)" in java_text
         assert "forgeInstallOverlay();" in java_text

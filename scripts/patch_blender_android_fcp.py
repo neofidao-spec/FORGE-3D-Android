@@ -1624,6 +1624,104 @@ JAVA_DESTROY = r'''  @Override
   }
 
 '''
+JAVA_CRASH_REPORT = r'''  /* Export the previous run's evidence to Downloads. Runs before native startup,
+   * so the report survives even when this launch crashes too. No permission needed. */
+  private void forgeExportCrashReport() {
+    final File javaCrash = new File(getFilesDir(), "forge-java-crash.txt");
+    final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+    Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+      try (java.io.PrintWriter out = new java.io.PrintWriter(javaCrash, "UTF-8")) {
+        error.printStackTrace(out);
+      }
+      catch (Exception ignored) {
+      }
+      if (previous != null) previous.uncaughtException(thread, error);
+    });
+    try {
+      android.app.ActivityManager manager =
+          (android.app.ActivityManager)getSystemService(Context.ACTIVITY_SERVICE);
+      java.util.List<android.app.ApplicationExitInfo> exits =
+          manager.getHistoricalProcessExitReasons(null, 0, 5);
+      if (exits.isEmpty() && !javaCrash.isFile()) return;
+
+      StringBuilder report = new StringBuilder();
+      report.append("device=").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+          .append(" sdk=").append(Build.VERSION.SDK_INT).append('\n');
+      byte[] trace = null;
+      for (android.app.ApplicationExitInfo exit : exits) {
+        report.append("exit time=").append(exit.getTimestamp())
+            .append(" reason=").append(exit.getReason())
+            .append(" status=").append(exit.getStatus())
+            .append(" pssKb=").append(exit.getPss())
+            .append(" rssKb=").append(exit.getRss())
+            .append(" description=").append(exit.getDescription()).append('\n');
+        if (trace == null) {
+          try (InputStream in = exit.getTraceInputStream()) {
+            if (in != null) trace = forgeReadTail(in);
+          }
+          catch (Exception ignored) {
+          }
+        }
+      }
+      report.append("\n--- java crash ---\n").append(forgeReadTail(javaCrash));
+      File external = getExternalFilesDir(null);
+      report.append("\n--- blender-startup.log ---\n")
+          .append(forgeReadTail(external == null ? null : new File(external, "blender-startup.log")));
+
+      final String name = "forge-crash-" + System.currentTimeMillis();
+      forgeWriteDownload(name + ".txt", "text/plain", report.toString().getBytes("UTF-8"));
+      if (trace != null) {
+        forgeWriteDownload(name + "-trace.bin", "application/octet-stream", trace);
+      }
+      javaCrash.delete();
+      Toast.makeText(this, "Laporan crash: Download/" + name + ".txt", Toast.LENGTH_LONG).show();
+    }
+    catch (Exception ex) {
+      Log.w(TAG, "crash report export failed", ex);
+    }
+  }
+
+  private static byte[] forgeReadTail(InputStream in) throws java.io.IOException {
+    final int limit = 512 * 1024;
+    java.io.ByteArrayOutputStream kept = new java.io.ByteArrayOutputStream();
+    byte[] buffer = new byte[65536];
+    int count;
+    while ((count = in.read(buffer)) > 0) {
+      kept.write(buffer, 0, count);
+      if (kept.size() > limit * 2) {
+        byte[] all = kept.toByteArray();
+        kept.reset();
+        kept.write(all, all.length - limit, limit);
+      }
+    }
+    byte[] all = kept.toByteArray();
+    return all.length <= limit ? all
+        : java.util.Arrays.copyOfRange(all, all.length - limit, all.length);
+  }
+
+  private static String forgeReadTail(File file) {
+    if (file == null || !file.isFile()) return "(tidak ada)";
+    try (InputStream in = new java.io.FileInputStream(file)) {
+      return new String(forgeReadTail(in), "UTF-8");
+    }
+    catch (Exception ex) {
+      return "(gagal dibaca: " + ex.getClass().getSimpleName() + ")";
+    }
+  }
+
+  private void forgeWriteDownload(String name, String mime, byte[] data) throws Exception {
+    android.content.ContentValues values = new android.content.ContentValues();
+    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+    values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+    if (uri == null) throw new java.io.IOException("MediaStore insert failed");
+    try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+      out.write(data);
+    }
+  }
+
+'''
 def replace_once(path: pathlib.Path, anchor: str, insertion: str, label: str, *, replace: bool = False) -> None:
     source = path.read_text(encoding="utf-8")
     if insertion.strip() in source:
@@ -1848,6 +1946,11 @@ def main() -> int:
                  "Java startup overlay", replace=True)
     replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
                  JAVA_DESTROY, "Java lifecycle cleanup")
+    startup_anchor = "    /* Runtime files must exist before native Blender init reads them. */\n"
+    replace_once(java, startup_anchor, "    forgeExportCrashReport();\n",
+                 "Java crash report call")
+    replace_once(java, '  /** Invisible view whose InputConnection captures IME text. */\n',
+                 JAVA_CRASH_REPORT, "Java crash report")
 
     # Verify the bridge is compiled into creator, not layered into GHOST.
     cpp_text = cpp.read_text(encoding="utf-8")
