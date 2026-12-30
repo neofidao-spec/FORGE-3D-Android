@@ -233,6 +233,7 @@ def main() -> int:
         assert "Float.isFinite(loc[i])" in java_text
         assert "bytesSinceSpaceCheck >= 16L * 1024L * 1024L" in java_text
         assert 'if (safeName.startsWith(".")) safeName = "project" + safeName;' in java_text
+        assert "final String importedName = safeName;" in java_text
         assert "lstat(path.c_str(), &info)" in bridge_text
         assert "path.size() > 2048" in bridge_text
         assert 'kUserPrefix[] = "/data/user/"' in bridge_text

@@ -1251,10 +1251,11 @@ JAVA_FIELDS = r'''
         }
         staged = null;
         final String importedPath = destination.getAbsolutePath();
+        final String importedName = safeName;
         forgeHandler.post(() -> {
           forgeBusy = false;
           forgeStartOpenVerification(importedPath,
-              safeName + " · single-file import; linked assets are not bundled");
+              importedName + " · single-file import; linked assets are not bundled");
         });
       }
       catch (Exception ex) {
