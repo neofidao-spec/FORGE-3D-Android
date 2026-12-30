@@ -229,6 +229,18 @@ def main() -> int:
         assert "forgeHasBlenderHeader" in java_text
         assert "linked assets are not bundled" in java_text
         assert "forgeFileExecutor.shutdownNow();" in java_text
+        assert "else if (forgeAwaitingProjectPath != null)" in java_text
+        assert "Float.isFinite(loc[i])" in java_text
+        assert "bytesSinceSpaceCheck >= 16L * 1024L * 1024L" in java_text
+        assert 'if (safeName.startsWith(".")) safeName = "project" + safeName;' in java_text
+        assert "final String importedName = safeName;" in java_text
+        assert "lstat(path.c_str(), &info)" in bridge_text
+        assert "path.size() > 2048" in bridge_text
+        assert 'kUserPrefix[] = "/data/user/"' in bridge_text
+        assert "env->ExceptionClear();" in bridge_text
+        assert "length <= 0 || length > 2048" in bridge_text
+        assert 'forge_snapshot_json("00000000-0000-4000-8000-000000000000"' not in bridge_text
+        assert "std::numeric_limits<float>::max()" in operator_text
         assert "requestAllFilesAccess" not in java_text
         assert java_text.count("import android.os.Environment;") == 1
         assert "import android.os.Environment;" in java_text  # legacy Blender helpers still use this API

@@ -52,4 +52,20 @@ Both findings were verified against pinned `simfeo/blender` commit `ee5957e36dc9
    - `build_files/cmake/host_tools.cmake` unconditionally runs `ExternalProject_Add(host_tools ...)` inside `build_android_lite/host_tools` (`6m 06s`, 346 targets) using the target build's forwarded `WITH_*` variables.
    - **Fix applied in `scripts/patch_blender_android_packaging.py`:** skips the redundant outer `$HOST` build (toggleable via `FORGE_SKIP_LEGACY_HOST_TOOLS=0`) and updates `package.sh` to use `$BUILD/host_tools/bin/msgfmt` first (falling back to `$BUILD_BASE/build_host_tools_$CONFIG/bin/msgfmt`).
 
-> **Important:** Full CI verification on `perf/true-lite-build` is required before merging, to confirm target compilation, `package.sh` translation bundling, `audit_android_apk.py`, `apksigner`, and resulting APK size/time.
+> **Measured result — GitHub Actions run [51962671461](https://github.com/neofidao-spec/FORGE-3D-Android/actions/runs/51962671461) (warm `ccache` + true `lite` profile + single `host_tools`):**
+>
+> | Metric | Baseline (`51096709248`) | After (`51962671461`) | Delta |
+> | --- | ---: | ---: | ---: |
+> | Total CI wall time | `64m 21s` | **`8m 54s`** | **−55m 27s (−86.2% / 7.2× faster)** |
+> | Outer `build_host_tools_lite` | `3m 16s` | **`0m 00s`** (skipped) | −3m 16s |
+> | Nested `host_tools` + configure | `6m 19s` | **`0m 33s`** | −5m 46s |
+> | Cross-compile + link `libblender.so` | `46m 14s` | **`1m 05s`** | −45m 09s |
+> | Package APK | `1m 29s` | **`0m 48s`** | −0m 41s |
+> | `ccache` hit rate | N/A | **`99.95%`** (4439/4441, 0.7 / 2.0 GiB) | Direct hits: 100% |
+> | APK size (`blender-lite.apk`) | `303 MiB` (`317,630,159 B`) | **`198 MiB`** (`207,696,914 B`) | **−105 MiB (−34.6%)** |
+> | Uncompressed native libs | `609 MiB` (150 `.so`) | **`338 MiB`** (143 `.so`) | **−271 MiB (−44.5%)** |
+> | `MANAGE_EXTERNAL_STORAGE` | `PRESENT` | **`ABSENT`** | SAF-only |
+> | Translations bundled | `50` | **`50`** (via nested `msgfmt`) | Preserved |
+> | FORGE JNI symbols audited | N/A | **`7 / 7 PASS`** | Verified via `llvm-nm` |
+>
+> Remaining dominant phase: `5m 28s` (**61%** of total wall time) is spent cloning `simfeo/blender`, LFS, and submodules (`lib/linux_x64`, `lib/android_arm64`).
